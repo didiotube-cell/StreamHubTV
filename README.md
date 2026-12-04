@@ -1,1 +1,41 @@
-# StreamHubTV
+# StreamHub
+
+Player de listas IPTV feito **só para Android TV** (TV Box, Chromecast com Google TV, TVs com Android TV), com visual de catálogo e controle remoto. Sem cadastro e sem pagamento:
+o usuário abre, adiciona a própria lista e assiste. O app **não traz canais nem conteúdo**.
+
+## Listas aceitas
+- **Xtream Codes**: servidor, usuário e senha (separa TV ao vivo, filmes e séries).
+- **M3U/M3U8**: por link ou arquivo do aparelho.
+- Várias listas salvas; trocar, renomear, remover e atualizar em Configurações.
+
+## Versão 1.2
+- Banner de destaque fixo no alto; o cartão selecionado se expande (como no catálogo de TV).
+- Capas com cache grande e carregamento antecipado.
+- Perfis ("Quem está assistindo?") com botão +; cada perfil é uma fonte (Xtream, M3U, arquivo ou P2P Binstream por link).
+- Canais: grade com categorias, canais, prévia e programação; no canal ao vivo, OK abre a lista e ▲▼ trocam de canal.
+- Player: ◀ ▶ = 10s, ▲ abre opções (qualidade, legendas, áudio, velocidade, proporção), próximo episódio, barra vermelha de progresso e marca de assistido.
+- Trailer dentro do app (com som) e no fundo (sem som ou com som), em Configurações.
+
+## Visual (versão 1.1)
+- Barra lateral de ícones (Buscar, Início, Canais, Filmes, Séries, Minha lista, Configurações).
+- Destaque grande que muda conforme o cartão selecionado; tela do título com botões (Assistir, Marcar como assistido, Favorito, Trailer) e abas (Episódios, Você também pode gostar, Extras).
+- Configurações > **Fundo da tela do filme**: Banner (imagem) ou Trailer (toca sem som no fundo quando a lista Xtream traz o trailer do YouTube).
+
+## Recursos
+- Início com destaque, Continuar assistindo, Em alta/Recentes, Canais, Filmes e Séries; filas por categoria.
+- Detalhes com sinopse, temporadas e episódios (Xtream) e guia de programação curto dos canais (Xtream).
+- Busca, favoritos, histórico (continua de onde parou) e controle dos pais com PIN (esconde categorias adultas).
+- Player com barra de progresso, legenda, troca de áudio, qualidade e proporção da imagem.
+- Atualiza a lista sozinho ao abrir (mostra a salva na hora e atualiza em segundo plano).
+
+## Como gerar o APK (GitHub)
+1. Crie um repositório e envie **todo o conteúdo** desta pasta (inclusive `.github`).
+2. Aba **Actions > Gerar APK > Run workflow** (ou rode a cada envio).
+3. Baixe `launcher-apk` em Artifacts (uns 3 a 6 minutos). Para link direto, crie uma tag `v1.0`: o APK vai para Releases.
+
+## Instalar
+- **Android TV / TV Box**: app Downloader com o link do APK, ou `adb install app-release.apk`.
+
+## Importante
+- A senha da chave de assinatura (`streamhub.jks`) está no `app/build.gradle.kts`. Deixe o repositório **privado**.
+- P2P Binstream: não está incluído (veja a conversa com o desenvolvedor).
