@@ -122,6 +122,7 @@ class PlayerActivity : Activity() {
     private var poster = ""
     private var url = ""
     private var grp = ""
+    private var historyGroupKey = ""
     private var kind = K_MOVIE
     private val cands = ArrayList<MediaItem>()
     private var idx = 0
@@ -177,6 +178,7 @@ class PlayerActivity : Activity() {
         poster = intent.getStringExtra("poster") ?: ""
         url = intent.getStringExtra("url") ?: ""
         grp = intent.getStringExtra("grp") ?: ""
+        historyGroupKey = intent.getStringExtra("historyGroupKey") ?: key
         kind = intent.getIntExtra("kind", K_MOVIE)
         buildCands()
 
