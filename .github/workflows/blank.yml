@@ -21,9 +21,6 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Instalar Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Instalar Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -40,6 +37,8 @@ jobs:
           fi
           echo "dir=$(dirname "$F")" >> "$GITHUB_OUTPUT"
           echo "Projeto em: $(dirname "$F")"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          ls "$ANDROID_SDK_ROOT" | head
 
       - name: Compilar APK (release)
         working-directory: ${{ steps.proj.outputs.dir }}
