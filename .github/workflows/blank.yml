@@ -40,22 +40,35 @@ jobs:
 
       - name: Compilar APK (release)
         working-directory: ${{ steps.proj.outputs.dir }}
+        shell: bash
         run: |
+          # IMPORTANTE: o GitHub roda o script com "bash -e", que mata o
+          # script no primeiro comando que falha. Sem "set +e" abaixo, o
+          # gradle falhando matava o passo na hora, sem mostrar o log e
+          # sem tentar de novo. Foi esse o erro do ultimo log (so 3 linhas).
+          set +e
+          # O Maven Central as vezes devolve 429 (Too Many Requests) porque
+          # muitos runners do GitHub usam o mesmo IP. Tenta ate 3 vezes,
+          # esperando 90s entre as tentativas. Na 2a/3a vez o cache do
+          # Gradle ja tem boa parte das dependencias baixadas.
           OK=0
+          CODE=1
           for i in 1 2 3; do
             echo "===== Tentativa $i de 3 ====="
             gradle :app:assembleRelease --no-daemon --console=plain --max-workers=2 > build.log 2>&1
             CODE=$?
+            echo "--- log da tentativa $i (codigo $CODE) ---"
             cat build.log
-            if [ $CODE -eq 0 ]; then OK=1; break; fi
+            echo "--- fim do log ---"
+            if [ "$CODE" -eq 0 ]; then OK=1; break; fi
             echo "Tentativa $i falhou (codigo $CODE)."
-            if grep -q "429" build.log; then echo "Parece erro 429 do Maven Central (limite de requisicoes)."; fi
-            if [ $i -lt 3 ]; then echo "Aguardando 90s antes de tentar de novo..."; sleep 90; fi
+            grep -q "429" build.log && echo "Parece erro 429 do Maven Central (limite de requisicoes)."
+            if [ "$i" -lt 3 ]; then echo "Aguardando 90s antes de tentar de novo..."; sleep 90; fi
           done
-          if [ $OK -ne 1 ]; then
+          if [ "$OK" -ne 1 ]; then
             echo ""
             echo "=================== RESUMO DOS ERROS ==================="
-            grep -E "^e: |What went wrong|Execution failed|error:|AAPT|Unresolved|FAILED|429" -A3 build.log | head -80
+            grep -E "^e: |What went wrong|Execution failed|error:|AAPT|Unresolved|FAILED|429" -A3 build.log | head -80 || true
             echo "========================================================"
             exit 1
           fi
