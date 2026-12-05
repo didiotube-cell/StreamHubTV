@@ -1,0 +1,25 @@
+StreamHubTV Netflix v1.5 - COMO GERAR O APK (passo a passo)
+============================================================
+
+1. Crie um repositorio PRIVADO no GitHub (o projeto tem a senha da
+   chave de assinatura no app/build.gradle.kts - nao deixe publico).
+
+2. Suba TODO o conteudo desta pasta, inclusive a pasta oculta .github
+   (ela tem o arquivo .github/workflows/blank.yml, que gera o APK).
+   Se subir pelo site do GitHub e a pasta .github nao aparecer,
+   suba de novo ou use git push.
+
+3. No GitHub, va em Actions > Gerar APK > Run workflow > Run workflow.
+
+4. Aguarde 3 a 6 minutos. Se der erro 429 (Too Many Requests do
+   Maven Central), rode de novo - o workflow tenta 3 vezes sozinho.
+
+5. Baixe o artifact "StreamHubTV-Netflix-v3-apk". Dentro dele vem o
+   app-release.apk. Instale na TV com o app Downloader ou adb install.
+
+O que mudou na v1.5 (refeito do zero, limpo):
+- Visual Netflix igual ao video, tudo em portugues.
+- Continuar assistindo sem duplicados: 1 cartao por filme/serie.
+- blank.yml corrigido: sem o passo "Instalar Android SDK" (quebrava),
+  com "set +e" (o log nao sumia mais) e 3 tentativas contra o erro 429.
+- settings.gradle.kts com espelho do Maven Central no Google.
