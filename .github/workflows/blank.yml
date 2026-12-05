@@ -37,20 +37,28 @@ jobs:
           fi
           echo "dir=$(dirname "$F")" >> "$GITHUB_OUTPUT"
           echo "Projeto em: $(dirname "$F")"
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
-          ls "$ANDROID_SDK_ROOT" | head
 
       - name: Compilar APK (release)
         working-directory: ${{ steps.proj.outputs.dir }}
         run: |
-          set -o pipefail
-          gradle :app:assembleRelease --no-daemon --console=plain 2>&1 | tee build.log || {
+          OK=0
+          for i in 1 2 3; do
+            echo "===== Tentativa $i de 3 ====="
+            gradle :app:assembleRelease --no-daemon --console=plain --max-workers=2 > build.log 2>&1
+            CODE=$?
+            cat build.log
+            if [ $CODE -eq 0 ]; then OK=1; break; fi
+            echo "Tentativa $i falhou (codigo $CODE)."
+            if grep -q "429" build.log; then echo "Parece erro 429 do Maven Central (limite de requisicoes)."; fi
+            if [ $i -lt 3 ]; then echo "Aguardando 90s antes de tentar de novo..."; sleep 90; fi
+          done
+          if [ $OK -ne 1 ]; then
             echo ""
             echo "=================== RESUMO DOS ERROS ==================="
-            grep -E "^e: |What went wrong|Execution failed|error:|AAPT|Unresolved|FAILED" -A3 build.log | head -80
+            grep -E "^e: |What went wrong|Execution failed|error:|AAPT|Unresolved|FAILED|429" -A3 build.log | head -80
             echo "========================================================"
             exit 1
-          }
+          fi
 
       - name: Separar o APK
         run: |
