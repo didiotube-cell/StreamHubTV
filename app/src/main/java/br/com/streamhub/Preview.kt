@@ -1,0 +1,69 @@
+package br.com.streamhub
+
+import android.app.Activity
+import android.graphics.Color
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import android.widget.FrameLayout
+
+/** Prévia em vídeo (trailer) dentro de um cartão, do destaque ou do fundo da tela do título. */
+class PreviewHost(private val act: Activity) {
+    private var web: WebView? = null
+    private var holder: FrameLayout? = null
+    private var token = 0
+
+    inner class Bridge(private val t: Int) {
+        @JavascriptInterface
+        fun ok() {
+            Net.ui.post { if (t == token) web?.animate()?.alpha(1f)?.setDuration(500)?.start() }
+        }
+
+        @JavascriptInterface
+        fun fail() {
+            Net.ui.post { if (t == token) stop() }
+        }
+    }
+
+    val active: Boolean get() = web != null
+
+    fun play(parent: FrameLayout, id: String, sound: Boolean, index: Int) {
+        stop()
+        if (id.isEmpty() || act.isFinishing) return
+        val t = ++token
+        try {
+            val w = WebView(act)
+            w.setBackgroundColor(Color.BLACK)
+            w.alpha = 0f
+            w.isFocusable = false
+            w.isFocusableInTouchMode = false
+            val st = w.settings
+            st.javaScriptEnabled = true
+            st.domStorageEnabled = true
+            st.mediaPlaybackRequiresUserGesture = false
+            w.addJavascriptInterface(Bridge(t), "Android")
+            parent.addView(w, index.coerceIn(0, parent.childCount), FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+            w.loadDataWithBaseURL(TrailerHtml.BASE, TrailerHtml.build(id, sound), "text/html", "utf-8", null)
+            web = w
+            holder = parent
+        } catch (e: Exception) {
+            web = null
+            holder = null
+        }
+    }
+
+    fun stop() {
+        token++
+        val w = web ?: return
+        try {
+            holder?.removeView(w)
+            w.stopLoading()
+            w.destroy()
+        } catch (e: Exception) { }
+        web = null
+        holder = null
+    }
+
+    fun pause() { try { web?.onPause() } catch (e: Exception) { } }
+
+    fun resume() { try { web?.onResume() } catch (e: Exception) { } }
+}
