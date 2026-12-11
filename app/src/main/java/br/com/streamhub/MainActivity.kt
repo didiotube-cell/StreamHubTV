@@ -30,8 +30,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
 
-/** Endereço do version.json no GitHub (troque SEU_USUARIO/SEU_REPO pelo seu usuário e repositório). */
-private const val UPDATE_JSON_URL = "https://raw.githubusercontent.com/SEU_USUARIO/SEU_REPO/main/version.json"
+/** Endereço do version.json no GitHub (didiotube-cell/StreamHubTV, branch main). */
+private const val UPDATE_JSON_URL = "https://raw.githubusercontent.com/didiotube-cell/StreamHubTV/main/version.json"
 
 class MainActivity : Activity(), PageHost {
 
