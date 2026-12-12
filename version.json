@@ -2,5 +2,5 @@
   "versionCode": 21,
   "versionName": "2.8",
   "apk_url": "https://github.com/didiotube-cell/StreamHubTV/releases/download/build-21/DnetTV-2.8-21.apk",
-  "notes": "Correção do foco na grade, avatares estilo Netflix, aviso de vencimento e marcar temporada/episódio como assistido."
+  "notes": "Create jekyll-docker.yml"
 }
