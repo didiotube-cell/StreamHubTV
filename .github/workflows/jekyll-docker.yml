@@ -1,0 +1,106 @@
+name: Gerar APK (Dnet TV)
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - 'version.json'
+      - 'README.md'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gerar-apk
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Ler versionCode e versionName
+        id: ver
+        run: |
+          F=$(ls app/build.gradle.kts app/build.gradle 2>/dev/null | head -1)
+          if [ -z "$F" ]; then echo "ERRO: app/build.gradle(.kts) não encontrado"; exit 1; fi
+          CODE=$(grep -E '^[[:space:]]*versionCode' "$F" | head -1 | grep -oE '[0-9]+' | head -1)
+          NAME=$(grep -E '^[[:space:]]*versionName' "$F" | head -1 | sed -E "s/.*versionName[[:space:]]*=?[[:space:]]*[\"']([^\"']+)[\"'].*/\1/")
+          if [ -z "$CODE" ] || [ -z "$NAME" ]; then echo "ERRO: não achei versionCode/versionName"; exit 1; fi
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "tag=build-$CODE" >> "$GITHUB_OUTPUT"
+          echo "apk=DnetTV-$NAME-$CODE.apk" >> "$GITHUB_OUTPUT"
+          git log -1 --pretty=%B | head -c 600 > notes.txt
+          if ! grep -q '[^[:space:]]' notes.txt; then echo "Versão $NAME: melhorias e correções." > notes.txt; fi
+          echo "Versão $NAME (código $CODE)"
+
+      - name: Compilar APK
+        run: |
+          set -o pipefail
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            ./gradlew :app:assembleDebug --no-daemon --console=plain
+          else
+            gradle :app:assembleDebug --no-daemon --console=plain
+          fi
+
+      - name: Renomear APK
+        run: |
+          SRC=$(find app/build/outputs/apk/debug -name '*.apk' | head -1)
+          if [ -z "$SRC" ]; then echo "ERRO: o APK não foi gerado"; exit 1; fi
+          cp "$SRC" "${{ steps.ver.outputs.apk }}"
+          ls -la *.apk
+
+      - name: Guardar APK nos artefatos do Actions
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.ver.outputs.apk }}
+          path: ${{ steps.ver.outputs.apk }}
+
+      - name: Publicar Release com o APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Dnet TV ${{ steps.ver.outputs.name }} (${{ steps.ver.outputs.code }})
+          body_path: notes.txt
+          files: ${{ steps.ver.outputs.apk }}
+          make_latest: true
+
+      - name: Gerar version.json
+        run: |
+          URL="https://github.com/${{ github.repository }}/releases/download/${{ steps.ver.outputs.tag }}/${{ steps.ver.outputs.apk }}"
+          jq -n \
+            --argjson code ${{ steps.ver.outputs.code }} \
+            --arg name "${{ steps.ver.outputs.name }}" \
+            --arg url "$URL" \
+            --rawfile notes notes.txt \
+            '{versionCode: $code, versionName: $name, apk_url: $url, notes: ($notes | rtrimstr("\n"))}' > version.json
+          cat version.json
+
+      - name: Salvar version.json no repositório
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add version.json
+          if git diff --cached --quiet; then
+            echo "version.json já está atualizado."
+          else
+            git commit -m "chore: atualiza version.json para ${{ steps.ver.outputs.name }} (${{ steps.ver.outputs.code }}) [skip ci]"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
