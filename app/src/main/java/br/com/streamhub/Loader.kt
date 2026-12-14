@@ -144,8 +144,24 @@ object Loader {
             val bad = HashMap<String, Boolean>()   // o regex roda uma vez por categoria, não uma vez por item
             for (l in listOf(cat.live, cat.movies, cat.series)) l.removeAll { bad.getOrPut(it.group) { adult.containsMatchIn(it.group) } }
         }
+        dedupe(cat)
         cat.index()
         return cat
+    }
+
+    /**
+     * Tira repetidos que o servidor/lista manda: o mesmo item duas vezes (mesma chave) e, em filmes e séries,
+     * o mesmo título repetido dentro da mesma categoria. Canais ao vivo só perdem os idênticos.
+     */
+    private fun dedupe(cat: Catalog) {
+        for (l in listOf(cat.live, cat.movies, cat.series)) {
+            val keys = HashSet<String>()
+            l.removeAll { !keys.add(it.key) }
+        }
+        for (l in listOf(cat.movies, cat.series)) {
+            val seen = HashSet<String>()
+            l.removeAll { it.title.isNotBlank() && !seen.add(it.group + "\u0000" + normTitle(it.title)) }
+        }
     }
 
     private fun cats(t: String): HashMap<String, String> {

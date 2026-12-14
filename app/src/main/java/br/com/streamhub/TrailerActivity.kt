@@ -91,7 +91,7 @@ class TrailerActivity : Activity() {
             val w = WebView(this)
             w.setBackgroundColor(Color.BLACK)
             w.isFocusable = false
-            w.alpha = 0f   // só aparece quando a faixa do YouTube já sumiu
+            w.alpha = TrailerFx.HIDDEN_ALPHA   // quase invisível (nunca 0: com alpha 0 o vídeo fica preto); aparece quando a faixa do YouTube some
             val st = w.settings
             st.javaScriptEnabled = true
             st.domStorageEnabled = true

@@ -21,6 +21,8 @@ object TrailerFx {
     const val BOTTOM = 0.85f
     /** Tempo (ms) do fade do vídeo e do overlay ao aparecer. */
     const val FADE_MS = 400L
+    /** Transparência do WebView enquanto o vídeo ainda está escondido (quase invisível, mas ainda desenhado). */
+    const val HIDDEN_ALPHA = 0.01f
 
     fun shade(a: Float): Int = (a.coerceIn(0f, 1f) * 255f).toInt() shl 24
 }
@@ -40,7 +42,7 @@ class PreviewHost(private val act: Activity) {
         fun ok() {
             Net.ui.post {
                 if (t == token) {
-                    web?.animate()?.alpha(1f)?.setDuration(TrailerFx.FADE_MS)?.start()
+                    web?.animate()?.alpha(1f)?.setDuration(TrailerFx.FADE_MS)?.withEndAction { try { web?.invalidate() } catch (e: Exception) { } }?.start()
                     onVisible?.invoke(true)
                     // depois do fade, esconde a capa para ela nunca ficar por cima do vídeo
                     Net.ui.postDelayed({ if (t == token) cover?.visibility = View.INVISIBLE }, 450)
@@ -113,7 +115,7 @@ class PreviewHost(private val act: Activity) {
             spare = null
             (w.parent as? android.view.ViewGroup)?.removeView(w)
             w.animate().cancel()
-            w.alpha = 0f
+            w.alpha = TrailerFx.HIDDEN_ALPHA   // nunca 0: com alpha 0 o WebView não é desenhado e o vídeo fica preto (só o som toca)
             w.onResume()
             w.removeJavascriptInterface("Android")
             w.addJavascriptInterface(Bridge(t), "Android")

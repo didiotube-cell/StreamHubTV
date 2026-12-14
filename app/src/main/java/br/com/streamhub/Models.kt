@@ -46,6 +46,14 @@ class ListInfo(
     var pin: String = ""
 )
 
+/** Título normalizado (sem acento, caixa, espaços e pontuação) para achar o mesmo filme repetido. */
+fun normTitle(s: String): String {
+    val d = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
+    val sb = StringBuilder(d.length)
+    for (ch in d) if (ch.isLetterOrDigit()) sb.append(ch.lowercaseChar())
+    return sb.toString()
+}
+
 class Catalog {
     val live = ArrayList<Item>()
     val movies = ArrayList<Item>()
@@ -59,7 +67,10 @@ class Catalog {
     }
 
     /** Os 40 mais novos (filmes + séries): calculado uma vez por catálogo, não a cada troca de aba. */
-    val recent: List<Item> by lazy { (movies + series).sortedByDescending { it.added }.take(40) }
+    val recent: List<Item> by lazy {
+        val seen = HashSet<String>()
+        (movies + series).sortedByDescending { it.added }.filter { seen.add(it.kind.toString() + normTitle(it.title)) }.take(40)
+    }
 
     private val grp = HashMap<Int, LinkedHashMap<String, ArrayList<Item>>>()
 

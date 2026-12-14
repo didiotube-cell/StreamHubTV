@@ -1708,11 +1708,12 @@ class MainActivity : Activity(), PageHost {
             Net.bg.execute {
                 val kws = cats.firstOrNull { it.first == catName }?.second ?: emptyList()
                 val out = ArrayList<Card>()
+                val seenT = HashSet<String>()
                 loop@ for (k in 1..2) for (x in cat.all(k)) {
                     val okQ = qq.isEmpty() || x.title.lowercase().contains(qq)
                     val g = x.group.lowercase()
                     val okC = kws.isEmpty() || kws.any { g.contains(it) }
-                    if (okQ && okC) {
+                    if (okQ && okC && seenT.add(k.toString() + normTitle(x.title))) {
                         out.add(card(x))
                         if (out.size >= 60) break@loop
                     }
