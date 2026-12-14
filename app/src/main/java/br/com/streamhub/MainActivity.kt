@@ -956,11 +956,14 @@ class MainActivity : Activity(), PageHost {
     // ---------- criar perfil ----------
     private fun showAddList(canCancel: Boolean, first: Boolean) {
         homeShown = false
-        val sc = ScrollView(this)
-        sc.isFillViewport = true
-        sc.isVerticalScrollBarEnabled = false
-        sc.background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+        // tela = rolagem (conteúdo) + barra de botões FIXA embaixo, para o Conectar/Cancelar nunca sumir
+        val outer = LinearLayout(this)
+        outer.orientation = LinearLayout.VERTICAL
+        outer.background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
             intArrayOf(0xFF0A1020.toInt(), 0xFF101A2E.toInt(), 0xFF191433.toInt()))
+        val sc = ScrollView(this)
+        sc.isVerticalScrollBarEnabled = false
+        outer.addView(sc, LinearLayout.LayoutParams(Ui.MATCH, 0, 1f))
         val page = LinearLayout(this)
         page.orientation = LinearLayout.VERTICAL
         page.setPadding(Ui.dp(this, 56f), Ui.dp(this, 32f), Ui.dp(this, 56f), Ui.dp(this, 32f))
@@ -984,13 +987,13 @@ class MainActivity : Activity(), PageHost {
 
         val body = LinearLayout(this)
         body.orientation = LinearLayout.HORIZONTAL
-        page.addView(body, LinearLayout.LayoutParams(Ui.MATCH, 0, 1f).apply { topMargin = Ui.dp(this@MainActivity, 20f) })
+        page.addView(body, LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP).apply { topMargin = Ui.dp(this@MainActivity, 20f) })
         val left = LinearLayout(this)
         left.orientation = LinearLayout.VERTICAL
         val right = LinearLayout(this)
         right.orientation = LinearLayout.VERTICAL
         body.addView(left, LinearLayout.LayoutParams(0, Ui.WRAP, 0.46f).apply { rightMargin = Ui.dp(this@MainActivity, 40f) })
-        body.addView(right, LinearLayout.LayoutParams(0, Ui.MATCH, 0.54f))
+        body.addView(right, LinearLayout.LayoutParams(0, Ui.WRAP, 0.54f))
 
         // coluna esquerda: informações do perfil
         left.addView(ProfileUi.section(this, "INFORMAÇÕES DO PERFIL"))
@@ -1068,12 +1071,11 @@ class MainActivity : Activity(), PageHost {
             override fun afterTextChanged(t: android.text.Editable?) { gallery.setPhoto(t?.toString().orEmpty()) }
         })
         right.addView(note, LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP).apply { topMargin = Ui.dp(this@MainActivity, 14f) })
-        right.addView(View(this), LinearLayout.LayoutParams(Ui.MATCH, 0, 1f))
 
         // botões: Conectar (gradiente) e Cancelar (escuro)
         val buttons = LinearLayout(this)
         buttons.orientation = LinearLayout.HORIZONTAL
-        buttons.setPadding(0, Ui.dp(this, 16f), 0, 0)
+        buttons.setPadding(0, 0, 0, 0)
         val connect = ProfileUi.bigBtn(this, R.drawable.pf_link, "Conectar", true) {
             val name = fName.text.toString().trim()
             when (type) {
@@ -1114,9 +1116,15 @@ class MainActivity : Activity(), PageHost {
             buttons.addView(ProfileUi.bigBtn(this, R.drawable.pf_cancel, "Cancelar", false) { showProfiles() },
                 LinearLayout.LayoutParams(0, Ui.dp(this, 52f), 1f).apply { leftMargin = Ui.dp(this@MainActivity, 14f) })
         }
-        right.addView(buttons)
+        val bar = LinearLayout(this)
+        bar.orientation = LinearLayout.HORIZONTAL
+        bar.gravity = Gravity.END
+        bar.setPadding(Ui.dp(this, 56f), Ui.dp(this, 12f), Ui.dp(this, 56f), Ui.dp(this, 16f))
+        bar.setBackgroundColor(0xCC0A1020.toInt())
+        bar.addView(buttons, LinearLayout.LayoutParams(Ui.dp(this, 480f), Ui.WRAP))
+        outer.addView(bar, LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP))
         refresh()
-        setScreen(sc)
+        setScreen(outer)
     }
 
     private fun saveAndOpen(info: ListInfo) {
