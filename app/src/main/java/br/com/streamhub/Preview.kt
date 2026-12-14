@@ -132,9 +132,6 @@ class PreviewHost(private val act: Activity) {
         }
     }
 
-    /** Tem um trailer montado/tocando agora. */
-    val active: Boolean get() = web != null
-
     fun stop() {
         token++
         cover?.visibility = View.VISIBLE
