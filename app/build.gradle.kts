@@ -11,8 +11,8 @@ android {
         applicationId = "br.com.streamhub"
         minSdk = 23
         targetSdk = 34
-        versionCode = 34
-        versionName = "4.1"
+        versionCode = 35
+        versionName = "4.2"
     }
 
     // chave fixa: cada APK novo instala por cima do anterior

@@ -26,11 +26,11 @@ object TrailerHtml {
      * inicial do YouTube desaparece. O loop é feito aqui mesmo.
      * [allowPause] = true só na tela cheia do trailer (OK pausa).
      */
-    fun build(id: String, sound: Boolean, allowPause: Boolean = false): String =
+    fun build(id: String, sound: Boolean, allowPause: Boolean = false, dim: Boolean = false): String =
         "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'><style>#p,iframe{pointer-events:none;object-fit:cover}</style></head>" +
             "<body style='margin:0;background:#000;overflow:hidden'>" +
             "<div id='p' style='position:absolute;left:0;top:0;width:100%;height:100%'></div>" +
-            "<div style='position:absolute;left:0;top:0;width:100%;height:100%;z-index:5;background:transparent'></div>" +
+            "<div style='position:absolute;left:0;top:0;width:100%;height:100%;z-index:5;background:" + (if (dim) "linear-gradient(to bottom,rgba(0,0,0," + TrailerFx.TOP + "),rgba(0,0,0," + TrailerFx.DIM + "),rgba(0,0,0," + TrailerFx.BOTTOM + "))" else "transparent") + "'></div>" +
             "<script src='https://www.youtube.com/iframe_api'></script><script>" +
             "var pl,shown=false,tm=null,allowPause=" + allowPause + ",snd=" + sound + ";" +
             "function loud(){try{pl.unMute();pl.setVolume(100);}catch(x){}}" +

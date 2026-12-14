@@ -9,7 +9,7 @@ import android.widget.FrameLayout
 
 /**
  * ====================  ESCURECIMENTO (OVERLAY) DO TRAILER  ====================
- *  Camada escura em degradê por cima do vídeo (embaixo dos textos e botões), para o nome e os botões
+ *  Camada escura em degradê por cima do vídeo (desenhada dentro da própria página do trailer, embaixo dos textos e botões), para o nome e os botões
  *  ficarem sempre legíveis. Valores de 0.0 (transparente) a 1.0 (preto total). AJUSTE AQUI:
  */
 object TrailerFx {
@@ -32,7 +32,6 @@ class PreviewHost(private val act: Activity) {
     private var token = 0
     private var onVisible: ((Boolean) -> Unit)? = null
     private var cover: View? = null
-    private var overlay: View? = null
     private var paused = false
     private var soundOn = false
 
@@ -42,7 +41,6 @@ class PreviewHost(private val act: Activity) {
             Net.ui.post {
                 if (t == token) {
                     web?.animate()?.alpha(1f)?.setDuration(TrailerFx.FADE_MS)?.start()
-                    overlay?.animate()?.alpha(1f)?.setDuration(TrailerFx.FADE_MS)?.start()
                     onVisible?.invoke(true)
                     // depois do fade, esconde a capa para ela nunca ficar por cima do vídeo
                     Net.ui.postDelayed({ if (t == token) cover?.visibility = View.INVISIBLE }, 450)
@@ -120,18 +118,9 @@ class PreviewHost(private val act: Activity) {
             w.removeJavascriptInterface("Android")
             w.addJavascriptInterface(Bridge(t), "Android")
             parent.addView(w, index.coerceIn(0, parent.childCount), FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
-            // overlay escuro logo acima do vídeo (e abaixo de tudo que vem depois: nome, selos, botões)
-            val ov = View(act)
-            ov.isFocusable = false
-            ov.isClickable = false
-            ov.alpha = 0f
-            ov.background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(TrailerFx.shade(TrailerFx.TOP), TrailerFx.shade(TrailerFx.DIM), TrailerFx.shade(TrailerFx.BOTTOM)))
-            parent.addView(ov, parent.indexOfChild(w) + 1, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
-            overlay = ov
             paused = false
             soundOn = sound
-            w.loadDataWithBaseURL(TrailerHtml.BASE, TrailerHtml.build(id, sound), "text/html", "utf-8", null)
+            w.loadDataWithBaseURL(TrailerHtml.BASE, TrailerHtml.build(id, sound, false, true), "text/html", "utf-8", null)
             web = w
             holder = parent
             Net.ui.postDelayed({ if (t == token && w.alpha < 1f) stop() }, LOAD_TIMEOUT_MS)
@@ -148,8 +137,6 @@ class PreviewHost(private val act: Activity) {
         val cb = onVisible
         onVisible = null
         val w = web
-        overlay?.let { ov -> try { ov.animate().cancel(); (ov.parent as? android.view.ViewGroup)?.removeView(ov) } catch (e: Exception) { } }
-        overlay = null
         if (w == null) return
         cb?.invoke(false)
         try {
