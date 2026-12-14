@@ -27,6 +27,31 @@ object PlayerHandoff {
         return null
     }
 
+    // ---- volta da tela cheia para a prévia: o player continua tocando, sem recarregar ----
+    private var bp: ExoPlayer? = null
+    private var bKey: String = ""
+    private var bUrl: String = ""
+
+    fun giveBack(player: ExoPlayer, key: String, url: String) {
+        bp?.release()
+        bp = player
+        bKey = key
+        bUrl = url
+    }
+
+    /** Devolve (player, chave do canal, link) se a tela cheia deixou o player para a prévia; senão null. */
+    fun takeBack(): Triple<ExoPlayer, String, String>? {
+        val x = bp ?: return null
+        val r = Triple(x, bKey, bUrl)
+        bp = null; bKey = ""; bUrl = ""
+        return r
+    }
+
+    fun clearBack() {
+        bp?.release()
+        bp = null; bKey = ""; bUrl = ""
+    }
+
     /** Descarta uma oferta que ninguém pegou (evita player vazando). */
     fun clear() {
         p?.release()

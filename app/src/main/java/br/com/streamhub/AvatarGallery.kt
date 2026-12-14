@@ -36,6 +36,8 @@ class AvatarGallery(
     photo: String,
     /** true = a galeria traz o seu próprio campo de link; false = outro campo da tela (ex.: "Link da foto") alimenta [setPhoto]. */
     ownPhotoField: Boolean,
+    /** Abre o seletor de imagem do aparelho; o resultado ("file://...") chega no callback. null = sem o botão. */
+    private val pickLocal: (((String) -> Unit) -> Unit)? = null,
     private val onPick: (Int) -> Unit = {}
 ) {
     companion object {
@@ -108,7 +110,7 @@ class AvatarGallery(
         }
 
         if (ownPhotoField) {
-            val f = ProfileUi.field(ctx, "Foto própria (opcional) — link da imagem", R.drawable.pf_image, "https://... (vazio = usar o avatar)")
+            val f = ProfileUi.field(ctx, "Foto própria (opcional) — link ou do aparelho", R.drawable.pf_image, "https://... (vazio = usar o avatar)")
             f.edit.setText(photo)
             f.edit.addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -116,6 +118,11 @@ class AvatarGallery(
                 override fun afterTextChanged(s: Editable?) { setPhoto(s?.toString().orEmpty()) }
             })
             view.addView(f.group, LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP).apply { topMargin = Ui.dp(ctx, 4f) })
+            pickLocal?.let { pl ->
+                view.addView(ProfileUi.pill(ctx, R.drawable.pf_upload, "Escolher foto do aparelho") {
+                    pl { f.edit.setText(it) }
+                }, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { topMargin = Ui.dp(ctx, 8f) })
+            }
             photoEdit = f.edit
         } else photoEdit = null
 
@@ -150,7 +157,7 @@ class AvatarGallery(
 
     private fun refreshPhoto() {
         previewImg.setImageDrawable(null)   // enquanto carrega (ou se falhar) aparece o avatar que está por baixo
-        if (photo.startsWith("http", true)) previewImg.load(photo) { size(240, 240); crossfade(true) }
+        if (photo.startsWith("http", true) || photo.startsWith("file:", true)) previewImg.load(photo) { size(240, 240); crossfade(true) }
     }
 
     /** Foca o avatar escolhido (para o controle remoto já abrir em cima dele). */
@@ -163,7 +170,7 @@ object AvatarDialog {
      * Diálogo "Trocar ícone" do perfil: galeria + foto própria + Salvar/Cancelar.
      * [onSaved] roda depois de gravar (a tela de trás deve recarregar).
      */
-    fun showFor(act: Activity, track: (Dialog) -> Unit, info: ListInfo, onSaved: () -> Unit) {
+    fun showFor(act: Activity, track: (Dialog) -> Unit, info: ListInfo, pickLocal: ((String) -> Unit) -> Unit, onSaved: () -> Unit) {
         val d = Dialog(act)
         track(d)
         d.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -173,7 +180,7 @@ object AvatarDialog {
         panel.background = ProfileUi.shape(act, 0xF2121826.toInt(), 24f, 0x33FFFFFF, 1f)
         panel.addView(Ui.text(act, "ESCOLHA O AVATAR", 20f, true, Color.WHITE).apply { letterSpacing = 0.03f })
         panel.addView(Ui.text(act, info.name, 13f, false, 0xFF98A0B3.toInt()), LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { bottomMargin = Ui.dp(act, 12f) })
-        val g = AvatarGallery(act, info.avatar, info.photo, true)
+        val g = AvatarGallery(act, info.avatar, info.photo, true, pickLocal)
         val sc = ScrollView(act)
         sc.isVerticalScrollBarEnabled = false
         sc.addView(g.view)

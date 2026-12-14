@@ -13,8 +13,62 @@ class TmdbArt(val backdrop: String, val anyBackdrop: String, val logo: String)
 /** Capa (poster) e banner padrão do título no TMDB, vindos da própria busca (caminhos que começam com "/"; "" = não tem). */
 class TmdbBasic(val id: Int, val poster: String, val backdrop: String)
 
+/** Em alta na semana: cada posição é um título, com os nomes que ele tem (pt-BR e original), do mais popular para o menos. */
+class Trending(val movies: List<List<String>>, val series: List<List<String>>)
+
 /** Acha o trailer oficial no TMDB pelo nome limpo do título e guarda o resultado (memória + disco). */
 object Tmdb {
+    private const val TREND_PREFS = "tmdb_trending"
+    private const val TREND_TTL = 12L * 3600_000L
+
+    private fun parseTrend(s: String): Trending? = try {
+        val o = JSONObject(s)
+        fun lst(k: String): List<List<String>> {
+            val a = o.optJSONArray(k) ?: return emptyList()
+            return (0 until a.length()).map { i ->
+                val b = a.getJSONArray(i)
+                (0 until b.length()).map { b.getString(it) }
+            }
+        }
+        Trending(lst("m"), lst("t"))
+    } catch (e: Exception) { null }
+
+    /**
+     * Filmes e séries em alta (TMDB, semana). Bloqueante: chame fora da thread da tela.
+     * Usa a cópia salva por 12 h; sem internet devolve a última cópia, mesmo velha.
+     */
+    fun trending(ctx: Context): Trending? {
+        if (TMDB_API_KEY.isEmpty()) return null
+        val sp = ctx.applicationContext.getSharedPreferences(TREND_PREFS, Context.MODE_PRIVATE)
+        val saved = sp.getString("json", null)
+        val ts = sp.getLong("ts", 0L)
+        if (saved != null && System.currentTimeMillis() - ts < TREND_TTL) parseTrend(saved)?.let { return it }
+        try {
+            fun fetch(kind: String): org.json.JSONArray {
+                val u = "https://api.themoviedb.org/3/trending/" + kind + "/week?language=pt-BR&api_key=" + TMDB_API_KEY
+                return JSONObject(Net.getQuick(u)).optJSONArray("results") ?: org.json.JSONArray()
+            }
+            fun names(a: org.json.JSONArray, f1: String, f2: String): org.json.JSONArray {
+                val out = org.json.JSONArray()
+                for (i in 0 until a.length()) {
+                    val o = a.optJSONObject(i) ?: continue
+                    val n = org.json.JSONArray()
+                    for (f in listOf(f1, f2)) { val v = o.optString(f); if (v.isNotEmpty()) n.put(v) }
+                    if (n.length() > 0) out.put(n)
+                }
+                return out
+            }
+            val m = names(fetch("movie"), "title", "original_title")
+            val t = names(fetch("tv"), "name", "original_name")
+            if (m.length() > 0 || t.length() > 0) {
+                val json = JSONObject().put("m", m).put("t", t).toString()
+                sp.edit().putString("json", json).putLong("ts", System.currentTimeMillis()).apply()
+                return parseTrend(json)
+            }
+        } catch (e: Exception) { }
+        return saved?.let { parseTrend(it) }
+    }
+
     private const val PREFS = "tmdb_trailers2"
     private val mem = HashMap<String, String>()
     private val waiting = HashMap<String, ArrayList<(String) -> Unit>>()

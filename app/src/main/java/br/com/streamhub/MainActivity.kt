@@ -49,6 +49,8 @@ class MainActivity : Activity(), PageHost {
     private var heroPrevRun: Runnable? = null
     private var lastAligned = -1
     private val REQ_FILE = 77
+    private val REQ_PHOTO = 78
+    private var photoCb: ((String) -> Unit)? = null
     private var blocked = false      // tela de ativação/bloqueio aberta
     private var heroTok = 0          // identifica o pedido de trailer do destaque (o mais novo vale)
     private var licOk = false        // ativação confirmada nesta sessão
@@ -784,7 +786,7 @@ class MainActivity : Activity(), PageHost {
         add(R.drawable.pf_db, "Editar lista (servidor, usuário, senha)", "Configurar URL, login e credenciais", null, false) { editSource(info) }
         add(R.drawable.pf_moon, "Modo Sono (Desligamento Programado)", "Programar temporizador para desligar", sleepBadge, false) { sleepDialog(info) }
         add(R.drawable.pf_image, "Trocar Ícone", "Escolher um ícone da galeria", null, false) { avatarProfile(info) }
-        add(R.drawable.pf_camera, "Trocar Foto (por link)", "Inserir URL de imagem personalizada", null, false) { photoProfile(info) }
+        add(R.drawable.pf_camera, "Trocar Foto", "Link da imagem ou foto do aparelho", null, false) { photoProfile(info) }
         add(R.drawable.pf_key, "Senha do perfil", "Travar este perfil com um PIN de 4 números", if (info.pin.isNotEmpty()) "ATIVADA" else "DESATIVADA", false) { pinOptions(info) }
         add(R.drawable.si_refresh, "Verificar atualizações", "Buscar uma versão nova do app agora", null, false) { AutoUpdater.verificarManual(this, UPDATE_JSON_URL) }
         add(R.drawable.pf_delete, "Remover Perfil", "Excluir permanentemente este perfil", null, true) { removeProfile(info) }
@@ -1076,21 +1078,24 @@ class MainActivity : Activity(), PageHost {
     private fun photoProfile(info: ListInfo) {
         val e = EditText(this)
         e.setText(info.photo)
-        e.hint = "Link da imagem (http://...). Vazio = usar o ícone"
+        e.hint = "Link da imagem (http://...) ou use \"Do aparelho\". Vazio = usar o ícone"
         e.setTextColor(Color.WHITE)
-        dlg().setTitle("Foto do perfil").setView(e).setPositiveButton("Salvar") { _, _ ->
-            val u = e.text.toString().trim()
+        fun save(u: String) {
             val l = Store.lists(this)
             l.firstOrNull { it.id == info.id }?.photo = u
             Store.saveLists(this, l)
             info.photo = u
             if (!homeShown) showProfiles()
-        }.setNegativeButton("Cancelar", null).show()
+        }
+        dlg().setTitle("Foto do perfil").setView(e).setPositiveButton("Salvar") { _, _ ->
+            save(e.text.toString().trim())
+        }.setNeutralButton("Do aparelho") { _, _ -> pickLocalPhoto { save(it) } }
+            .setNegativeButton("Cancelar", null).show()
     }
 
     /** Galeria de avatares (AvatarGallery.kt): grade com escolha visível + foto própria opcional. */
     private fun avatarProfile(info: ListInfo) {
-        AvatarDialog.showFor(this, { track(it) }, info) { if (!homeShown) showProfiles() }
+        AvatarDialog.showFor(this, { track(it) }, info, { pickLocalPhoto(it) }) { if (!homeShown) showProfiles() }
     }
 
     private fun removeProfile(info: ListInfo) {
@@ -1153,7 +1158,7 @@ class MainActivity : Activity(), PageHost {
         val userF = ProfileUi.field(this, "Usuário", R.drawable.pf_person, "Digite o usuário")
         val passF = ProfileUi.field(this, "Senha", R.drawable.pf_key, "Digite a senha", true)
         val urlF = ProfileUi.field(this, "Link da lista", R.drawable.pf_link, "http://...")
-        val photoF = ProfileUi.field(this, "Link da foto do perfil (opcional)", R.drawable.pf_image, "URL da imagem ou avatar")
+        val photoF = ProfileUi.field(this, "Foto do perfil (opcional) — link ou do aparelho", R.drawable.pf_image, "URL da imagem (ou escolha abaixo)")
         val fName = nameF.edit
         val fServer = serverF.edit
         val fUser = userF.edit
@@ -1162,6 +1167,9 @@ class MainActivity : Activity(), PageHost {
         val fPhoto = photoF.edit
         fun lp() = LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP).apply { bottomMargin = Ui.dp(this@MainActivity, 12f) }
         for (f in listOf(nameF, serverF, userF, passF, urlF, photoF)) left.addView(f.group, lp())
+        left.addView(ProfileUi.pill(this, R.drawable.pf_upload, "Escolher foto do aparelho") {
+            pickLocalPhoto { fPhoto.setText(it) }
+        }, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { bottomMargin = Ui.dp(this@MainActivity, 12f) })
 
         // dados vindos da ativação (Gist): só preenchem os campos; tudo continua livre para trocar
         val lic = License.entry(this)
@@ -1286,8 +1294,49 @@ class MainActivity : Activity(), PageHost {
         openList(info, true)
     }
 
+    /** Escolhe uma imagem do aparelho (galeria/arquivos), reduz e guarda dentro do app; devolve "file://..." em [cb]. */
+    private fun pickLocalPhoto(cb: (String) -> Unit) {
+        photoCb = cb
+        try {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                this.type = "image/*"
+            }, REQ_PHOTO)
+        } catch (e: ActivityNotFoundException) {
+            photoCb = null
+            toast("Este aparelho não tem seletor de arquivos. Use o link da imagem.")
+        }
+    }
+
+    private fun importPhoto(uri: android.net.Uri) {
+        val cb = photoCb ?: return
+        photoCb = null
+        Net.bg.execute {
+            try {
+                val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                contentResolver.openInputStream(uri)!!.use { android.graphics.BitmapFactory.decodeStream(it, null, o) }
+                var s = 1
+                while (o.outWidth / (s * 2) >= 512 && o.outHeight / (s * 2) >= 512) s *= 2
+                val o2 = android.graphics.BitmapFactory.Options().apply { inSampleSize = s }
+                val bmp = contentResolver.openInputStream(uri)!!.use { android.graphics.BitmapFactory.decodeStream(it, null, o2) }!!
+                val dir = File(filesDir, "photos")
+                dir.mkdirs()
+                val f = File(dir, "p_" + newId() + ".jpg")
+                FileOutputStream(f).use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }
+                Net.ui.post { if (!isFinishing && !isDestroyed) cb("file://" + f.absolutePath) }
+            } catch (e: Exception) {
+                Net.ui.post { toast("Não consegui ler essa imagem.") }
+            }
+        }
+    }
+
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         super.onActivityResult(req, res, data)
+        if (req == REQ_PHOTO) {
+            val u = data?.data
+            if (res == RESULT_OK && u != null) importPhoto(u) else photoCb = null
+            return
+        }
         if (req != REQ_FILE || res != RESULT_OK) return
         val uri = data?.data ?: return
         showMsg("Importando arquivo…")
@@ -1380,7 +1429,10 @@ class MainActivity : Activity(), PageHost {
         frame.addView(nv.view, FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP, Gravity.TOP))
         setScreen(frame)
         homeShown = true
+        lastHorizKeyAt = 0L
+        lastVertKeyAt = 0L
         render(true)
+        Session.catalog?.let { warmTrending(it) }
         maybeShowRefreshHint(frame, nv)
     }
 
@@ -1760,6 +1812,50 @@ class MainActivity : Activity(), PageHost {
         return out
     }
 
+    // ---------- filmes e séries em alta (TMDB) que existem na lista do perfil ----------
+    private var trendFor: Catalog? = null
+    private var trendMovies: List<Card> = emptyList()
+    private var trendSeries: List<Card> = emptyList()
+    private var trendBusy: Catalog? = null
+
+    /** Cruza o "em alta" do TMDB com o catálogo (em segundo plano). Pronto, a Início ganha as linhas "em alta". */
+    private fun warmTrending(cat: Catalog) {
+        if (trendFor === cat || trendBusy === cat) return
+        trendBusy = cat
+        Net.bg.execute {
+            val tr = try { Tmdb.trending(this) } catch (e: Exception) { null }
+            var mv: List<Card> = emptyList()
+            var sr: List<Card> = emptyList()
+            if (tr != null) {
+                fun match(kind: Int, wanted: List<List<String>>): List<Card> {
+                    val rank = HashMap<String, Int>()
+                    for ((i, names) in wanted.withIndex()) for (n in names) {
+                        val k = normTitle(n)
+                        if (k.length >= 2 && !rank.containsKey(k)) rank[k] = i
+                    }
+                    val best = HashMap<Int, Item>()   // posição no ranking -> item da lista
+                    for (x in cat.all(kind)) {
+                        val r = rank[normTitle(Tmdb.clean(x.title).first)] ?: continue
+                        if (!best.containsKey(r)) best[r] = x
+                    }
+                    return best.toSortedMap().values.take(20).map { card(it) }
+                }
+                mv = match(K_MOVIE, tr.movies)
+                sr = match(K_SERIES, tr.series)
+            }
+            Net.ui.post {
+                if (trendBusy === cat) trendBusy = null
+                if (isFinishing || isDestroyed || Session.catalog !== cat) return@post
+                trendFor = cat
+                trendMovies = mv
+                trendSeries = sr
+                // a Início só se redesenha sozinha se o usuário ainda não mexeu no controle (senão o foco dele se perderia)
+                if (homeShown && tab == 0 && (mv.isNotEmpty() || sr.isNotEmpty()) &&
+                    lastHorizKeyAt == 0L && lastVertKeyAt == 0L) render(true)
+            }
+        }
+    }
+
     private fun buildRows(cat: Catalog): Pair<Card?, List<Row>> {
         val rows = ArrayList<Row>()
         var hero: Card? = null
@@ -1770,6 +1866,10 @@ class MainActivity : Activity(), PageHost {
             0 -> {
                 val cont = continueCards()
                 if (cont.isNotEmpty()) rows.add(Row("Continuar assistindo", cont, false))
+                if (trendFor === cat) {
+                    if (trendMovies.isNotEmpty()) rows.add(Row("Filmes em alta", trendMovies, false))
+                    if (trendSeries.isNotEmpty()) rows.add(Row("Séries em alta", trendSeries, false))
+                }
                 if (recent.isNotEmpty()) {
                     rows.add(Row("Adicionados recentemente", recent.map { card(it) }, false))
                     hero = card(recent[0])
@@ -2039,7 +2139,8 @@ class MainActivity : Activity(), PageHost {
     override fun onBackPressed() {
         if (blocked) { askExit(); return }
         if (homeShown && tab != 0) { tab = 0; render(true); return }
-        if (!homeShown && Session.catalog != null && Session.info != null) { showHome(); return }
+        // na escolha de perfil o VOLTAR nunca abre perfil: só segue para a saída
+        if (!homeShown && !profilesShown && Session.catalog != null && Session.info != null) { showHome(); return }
         // na primeira tela: 1º VOLTAR avisa, 2º VOLTAR abre o menu de saída
         val now = SystemClock.elapsedRealtime()
         if (now - lastBackAt < 2500) { lastBackAt = 0L; askExit() }

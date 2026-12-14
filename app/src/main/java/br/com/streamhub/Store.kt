@@ -34,6 +34,15 @@ object Store {
     fun active(c: Context): String = p(c).getString("active", "") ?: ""
     fun setActive(c: Context, id: String) { p(c).edit().putString("active", id).apply() }   // só local: o perfil ativo é por aparelho
 
+    // ---------- último canal ao vivo (por perfil, só neste aparelho) ----------
+    fun lastLive(c: Context, profile: String): Pair<String, String> =
+        Pair(p(c).getString("last_live_$profile", "") ?: "", p(c).getString("last_live_grp_$profile", "") ?: "")
+
+    fun setLastLive(c: Context, profile: String, key: String, group: String) {
+        if (profile.isEmpty() || key.isEmpty()) return
+        p(c).edit().putString("last_live_$profile", key).putString("last_live_grp_$profile", group).apply()
+    }
+
     // ---------- favoritos ----------
     fun favs(c: Context): Set<String> = HashSet<String>(p(c).getStringSet("favs", emptySet()) ?: emptySet())
 

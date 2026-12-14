@@ -112,10 +112,10 @@ class PlayerActivity : Activity() {
         private const val SMART_MAX = 3                 // trocas automáticas por episódio
         private const val SMART_COOLDOWN_MS = 18_000L   // tempo mínimo entre duas trocas
 
-        fun start(c: Context, key: String, title: String, poster: String, url: String, kind: Int, grp: String = "") {
+        fun start(c: Context, key: String, title: String, poster: String, url: String, kind: Int, grp: String = "", fromCh: Boolean = false) {
             c.startActivity(Intent(c, PlayerActivity::class.java)
                 .putExtra("key", key).putExtra("title", title).putExtra("poster", poster)
-                .putExtra("url", url).putExtra("kind", kind).putExtra("grp", grp))
+                .putExtra("url", url).putExtra("kind", kind).putExtra("grp", grp).putExtra("fromCh", fromCh))
         }
     }
 
@@ -614,6 +614,23 @@ class PlayerActivity : Activity() {
     override fun onPause() {
         super.onPause()
         LicenseGuard.stop(this)
+        // VOLTAR de um canal que veio da aba Canais: devolve o MESMO player para a prévia (continua tocando, sem recarregar)
+        val p = player
+        if (isFinishing && kind == K_LIVE && intent.getBooleanExtra("fromCh", false) && p != null &&
+            p.playerError == null && p.playbackState != Player.STATE_IDLE && LicenseGuard.blocked == null) {
+            ui.removeCallbacks(ticker)
+            ui.removeCallbacks(pauseInfoRun)
+            ui.removeCallbacks(sleepRun)
+            ui.removeCallbacks(fillRun)
+            ui.removeCallbacks(hideNotice)
+            smartRun?.let { ui.removeCallbacks(it) }
+            smartRun = null
+            retryRun?.let { ui.removeCallbacks(it) }
+            retryRun = null
+            view.player = null
+            player = null
+            PlayerHandoff.giveBack(p, key, url)
+        }
     }
 
     override fun onStop() {
@@ -1359,6 +1376,7 @@ class PlayerActivity : Activity() {
         buildCands()
         err.visibility = View.GONE
         player?.let { startCand(it, C.TIME_UNSET) }
+        Session.info?.id?.let { Store.setLastLive(this, it, key, grp) }
         showBanner()
     }
 

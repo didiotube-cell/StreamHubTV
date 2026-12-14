@@ -119,7 +119,6 @@ class ChannelsActivity : Activity() {
     private var searchRun: Runnable? = null
     private var chAdapter: ChAdapter? = null
     private var catAdapter: CatAdapter? = null
-    private var catRun: Runnable? = null
     private val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
 
     private class Act(val root: LinearLayout, val icon: ImageView, val label: TextView)
@@ -472,6 +471,7 @@ class ChannelsActivity : Activity() {
         catAdapter = CatAdapter()
         catRv.adapter = catAdapter
         selectCat(0)
+        restoreLast()
         focusChannels()
         Net.ui.postDelayed(tickRun, 30000)
     }
@@ -523,9 +523,16 @@ class ChannelsActivity : Activity() {
     }
 
     private fun focusChannelCell() {
-        val vh = (chRv.findViewHolderForAdapterPosition(focusedIdx) as? ChVH)
-            ?: chRv.getChildAt(0)?.let { chRv.getChildViewHolder(it) as? ChVH }
-        vh?.root?.requestFocus()
+        val vh = chRv.findViewHolderForAdapterPosition(focusedIdx) as? ChVH
+        if (vh != null) { vh.root.requestFocus(); return }
+        if (channels.isEmpty()) return
+        // a célula ainda não existe (canal salvo fora da tela): rola até ela e foca em seguida
+        chRv.scrollToPosition(focusedIdx.coerceIn(0, channels.size - 1))
+        chRv.post {
+            val v2 = (chRv.findViewHolderForAdapterPosition(focusedIdx) as? ChVH)
+                ?: chRv.getChildAt(0)?.let { chRv.getChildViewHolder(it) as? ChVH }
+            v2?.root?.requestFocus()
+        }
     }
 
     /** Volta da grade para a categoria escolhida. */
@@ -543,6 +550,27 @@ class ChannelsActivity : Activity() {
         if (query.isNotEmpty()) { query = ""; searchBox.setText("") }
         applyChannels()
         refreshCats()
+    }
+
+    /** Canal que toca sozinho ao abrir a aba (o último que estava, ou o primeiro da lista). */
+    private var autoKey = ""
+
+    /** Abre já na categoria e no canal em que o usuário parou (por perfil). Sem histórico: primeiro canal. */
+    private fun restoreLast() {
+        val pid = Session.info?.id ?: return
+        val (key, grp) = Store.lastLive(this, pid)
+        val live = Session.catalog?.live ?: emptyList()
+        if (key.isNotEmpty() && live.any { it.key == key }) {
+            var gi = groups.indexOfFirst { it.first == grp }
+            if (gi >= 0 && groups[gi].second.none { it.key == key }) gi = -1
+            if (gi < 0) gi = 0
+            if (gi != catIdx) selectCat(gi)
+            val idx = channels.indexOfFirst { it.key == key }
+            if (idx >= 0) { focusedIdx = idx; chRv.scrollToPosition(idx); updateDetails(); updateHint() }
+            autoKey = key
+        } else {
+            autoKey = channels.firstOrNull()?.key ?: ""
+        }
     }
 
     private fun applyChannels() {
@@ -583,10 +611,16 @@ class ChannelsActivity : Activity() {
         updateHint()
     }
 
+    private fun rememberLast(x: Item) {
+        val pid = Session.info?.id ?: return
+        Store.setLastLive(this, pid, x.key, if (query.length >= 2) "Todos os canais" else groups[catIdx].first)
+    }
+
     private fun startPreview(x: Item) {
         val p = player ?: return
         previewKey = x.key
         previewItem = x
+        rememberLast(x)
         p.setMediaItem(MediaItem.fromUri(x.url))
         p.prepare()
         p.volume = if (muted) 0f else 1f
@@ -609,6 +643,7 @@ class ChannelsActivity : Activity() {
      */
     private fun openChannel(x: Item) {
         resumeKey = x.key
+        rememberLast(x)
         val p = player
         if (p != null && previewKey == x.key && p.playerError == null && p.playbackState != Player.STATE_IDLE) {
             previewListener?.let { p.removeListener(it) }
@@ -620,7 +655,7 @@ class ChannelsActivity : Activity() {
         } else {
             releasePlayer()
         }
-        PlayerActivity.start(this, x.key, x.title, x.poster, x.url, K_LIVE, groups[catIdx].first)
+        PlayerActivity.start(this, x.key, x.title, x.poster, x.url, K_LIVE, groups[catIdx].first, true)
     }
 
     private fun releasePlayer() {
@@ -791,8 +826,41 @@ class ChannelsActivity : Activity() {
     }
 
     // ---------- ciclo de vida ----------
+    /** Player devolvido pela tela cheia (VOLTAR): a prévia segue tocando o mesmo canal, sem recarregar. */
+    private fun adoptBack(): Boolean {
+        val b = PlayerHandoff.takeBack() ?: return false
+        val (p, key, _) = b
+        val l = object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (player === p) { updateTech(); updateDetails() }
+            }
+        }
+        p.addListener(l)
+        previewListener = l
+        p.volume = if (muted) 0f else 1f
+        previewView.player = p
+        player = p
+        val x = Session.catalog?.byKey?.get(key)
+        previewKey = key
+        previewItem = x
+        // zapeando na tela cheia o canal pode ter mudado: realinha a grade nele
+        val idx = channels.indexOfFirst { it.key == key }
+        if (idx >= 0) {
+            focusedIdx = idx
+            chRv.scrollToPosition(idx)
+        }
+        if (x != null) rememberLast(x)
+        paintPlaying()
+        updateTech()
+        updateDetails()
+        updateHint()
+        focusChannels()
+        return true
+    }
+
     override fun onStart() {
         super.onStart()
+        if (player == null && adoptBack()) return
         if (player == null) {
             val http = DefaultHttpDataSource.Factory().setUserAgent(UA).setAllowCrossProtocolRedirects(true)
                 .setConnectTimeoutMs(10000).setReadTimeoutMs(15000)
@@ -822,6 +890,16 @@ class ChannelsActivity : Activity() {
                         if (x != null) startPreview(x)
                     }
                 }, 350)
+            } else if (autoKey.isNotEmpty()) {
+                // abriu a aba Canais: já toca o último canal (ou o primeiro) na prévia
+                val ak = autoKey
+                autoKey = ""
+                Net.ui.postDelayed({
+                    if (!isFinishing && player === p && previewKey.isEmpty()) {
+                        val x = Session.catalog?.byKey?.get(ak)
+                        if (x != null) startPreview(x)
+                    }
+                }, 350)
             }
         }
     }
@@ -842,6 +920,7 @@ class ChannelsActivity : Activity() {
     override fun onStop() {
         super.onStop()
         PlayerHandoff.clear()   // se a tela cheia não pegou o player, descarta
+        if (previewKey.isNotEmpty()) autoKey = previewKey   // saiu do app: ao voltar, retoma o mesmo canal
         releasePlayer()
         paintPlaying()
         updateHint()
@@ -849,6 +928,7 @@ class ChannelsActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        PlayerHandoff.clearBack()
         Net.ui.removeCallbacks(tickRun)
     }
 
@@ -877,17 +957,7 @@ class ChannelsActivity : Activity() {
             name.setPadding(dp(10f), 0, 0, 0)
             root.addView(name, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
             val vh = CatVH(root, icon, name)
-            root.setOnFocusChangeListener { _, f ->
-                if (f) {
-                    val pos = vh.adapterPosition
-                    if (pos != RecyclerView.NO_POSITION && pos != catIdx) {
-                        catRun?.let { Net.ui.removeCallbacks(it) }
-                        val r = Runnable { selectCat(pos) }
-                        catRun = r
-                        Net.ui.postDelayed(r, 250)
-                    }
-                }
-            }
+            // passar o cursor pela categoria só move o foco; a lista só troca quando apertar OK (setOnClickListener no bind)
             root.setOnKeyListener { _, code, ev ->
                 if (ev.action == KeyEvent.ACTION_DOWN && code == KeyEvent.KEYCODE_DPAD_RIGHT) {
                     focusChannelCell()
