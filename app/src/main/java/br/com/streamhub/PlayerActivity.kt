@@ -163,7 +163,14 @@ class PlayerActivity : Activity() {
     private lateinit var chanPanel: LinearLayout
     private lateinit var catList: RecyclerView
     private lateinit var chList: RecyclerView
-    private lateinit var nextBtn: TextView
+    private lateinit var nextBtn: View            // cartão "Próximo episódio"
+    private lateinit var nextThumb: ImageView
+    private lateinit var nextTag: TextView
+    private lateinit var nextName: TextView
+    private lateinit var nextSub: TextView
+    private lateinit var nextFill: View
+    private var nextSaved = 0L                    // onde o usuário parou no próximo episódio (0 = nunca começou)
+    private var autoChain = 0                     // episódios seguidos que passaram sozinhos, sem o usuário apertar nada
     private lateinit var catAd: TextRowAdapter
     private lateinit var chAd: TextRowAdapter
 
@@ -179,7 +186,6 @@ class PlayerActivity : Activity() {
     private var panelGroup = 0
     private var tick = 0
     private var nextDismissed = false
-    private var countdown = -1
 
     // "Você ainda está assistindo?": modo 1 (fim de episódio) e modo 2 (Modo Sono por minutos)
     private var sleepOn = false
@@ -263,17 +269,6 @@ class PlayerActivity : Activity() {
             }
             stillCount?.text = String.format(Locale.getDefault(), "%d:%02d", stillRemain / 60, stillRemain % 60)
             stillRemain--
-            ui.postDelayed(this, 1000)
-        }
-    }
-
-    private val countRun = object : Runnable {
-        override fun run() {
-            if (countdown < 0) return
-            if (countdown == 0) { countdown = -1; playNext(); return }
-            val e = nextEpisode()
-            nextBtn.text = "▶  " + (if (e != null) nextLabel(e) else "Próximo episódio") + "  em " + countdown + "s"
-            countdown--
             ui.postDelayed(this, 1000)
         }
     }
@@ -573,10 +568,10 @@ class PlayerActivity : Activity() {
             setMargins(Ui.dp(this@PlayerActivity, 16f), Ui.dp(this@PlayerActivity, 16f), 0, Ui.dp(this@PlayerActivity, 16f))
         })
 
-        nextBtn = Ui.heroBtn(this, "▶  Próximo episódio", true) { playNext() }
+        nextBtn = buildNextCard()
         nextBtn.visibility = View.GONE
         root.addView(nextBtn, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.BOTTOM or Gravity.END).apply {
-            setMargins(0, 0, Ui.dp(this@PlayerActivity, 40f), Ui.dp(this@PlayerActivity, 90f))
+            setMargins(0, 0, Ui.dp(this@PlayerActivity, 40f), Ui.dp(this@PlayerActivity, 96f))
         })
 
         err = Ui.text(this, "", 16f, false, Color.WHITE)
@@ -764,7 +759,8 @@ class PlayerActivity : Activity() {
                     }
                     if (nx != null && !nextDismissed) {
                         hideNext()
-                        askStillWatching(1)
+                        if (autoChain >= 2) askStillWatching(1)   // 3 episódios seguidos sem tocar no controle: confirma se ainda tem alguém
+                        else { autoChain++; playNext() }
                     } else finish()
                 }
             }
@@ -968,7 +964,6 @@ class PlayerActivity : Activity() {
 
     private fun release() {
         ui.removeCallbacks(ticker)
-        ui.removeCallbacks(countRun)
         ui.removeCallbacks(pauseInfoRun)
         ui.removeCallbacks(sleepRun)
         // nada pendente do player antigo pode disparar no novo (evita temporizadores duplicados e vazamento)
@@ -1103,35 +1098,125 @@ class PlayerActivity : Activity() {
         return if (i >= 0 && i + 1 < q.size) q[i + 1] else null
     }
 
+    /** O cartão aparece um pouco antes do fim (proporcional à duração: 20 a 45 s) e acompanha o tempo que falta. */
     private fun checkNext(p: ExoPlayer) {
-        if (kind != K_SERIES || nextDismissed || nextBtn.visibility == View.VISIBLE) return
+        if (kind != K_SERIES || nextDismissed) return
         val dur = p.duration
         if (dur <= 0) return
         val left = dur - p.currentPosition
-        val nx = nextEpisode()
-        if (nx != null && left < 20_000 && p.currentPosition > 10_000) showNext(nx, false)
-    }
-
-    /** Dentro da temporada: "Próximo episódio". No último episódio da temporada: "Pular para a Temporada N". */
-    private fun nextLabel(nx: Episode): String {
-        val cur = Session.queue.firstOrNull { it.key == key }
-        return if (cur != null && cur.season != nx.season) "Pular para a Temporada " + nx.season
-        else "Próximo episódio (T" + nx.season + " E" + nx.num + ")"
-    }
-
-    private fun showNext(nx: Episode, ended: Boolean) {
-        nextBtn.text = "▶  " + nextLabel(nx)
-        nextBtn.visibility = View.VISIBLE
-        nextBtn.requestFocus()
-        if (ended && countdown < 0) {
-            countdown = 5
-            ui.post(countRun)
+        val lead = (dur / 40).coerceIn(20_000L, 45_000L)
+        if (nextBtn.visibility == View.VISIBLE) {
+            // voltou no vídeo: o cartão some sozinho e reaparece quando chegar perto do fim de novo
+            if (left > lead + 3_000) { hideNext(); return }
+            updateNextProgress(left, lead, true)
+            return
         }
+        val nx = nextEpisode()
+        if (nx != null && left < lead && p.currentPosition > 10_000) showNext(nx, left, lead)
+    }
+
+    private fun buildNextCard(): View {
+        val c = this
+        val card = LinearLayout(c)
+        card.orientation = LinearLayout.HORIZONTAL
+        card.gravity = Gravity.CENTER_VERTICAL
+        card.setPadding(Ui.dp(c, 10f), Ui.dp(c, 10f), Ui.dp(c, 16f), Ui.dp(c, 10f))
+        val bgd = GradientDrawable().apply {
+            cornerRadius = Ui.dp(c, 16f).toFloat()
+            setColor(0xEB12151C.toInt())
+            setStroke(Ui.dp(c, 2f), 0x33FFFFFF)
+        }
+        card.background = bgd
+        card.isFocusable = true
+        card.isClickable = true
+        card.elevation = Ui.dp(c, 12f).toFloat()
+
+        // miniatura do próximo episódio com o ▶ no centro
+        val thumbBox = FrameLayout(c)
+        thumbBox.clipToOutline = true
+        val rr = Ui.dp(c, 10f).toFloat()
+        thumbBox.outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(v: View, o: android.graphics.Outline) { o.setRoundRect(0, 0, v.width, v.height, rr) }
+        }
+        nextThumb = ImageView(c)
+        nextThumb.scaleType = ImageView.ScaleType.CENTER_CROP
+        nextThumb.setBackgroundColor(0xFF1B1F2A.toInt())
+        thumbBox.addView(nextThumb, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        val play = TextView(c)
+        play.text = "▶"
+        play.textSize = 17f
+        play.setTextColor(Color.WHITE)
+        play.gravity = Gravity.CENTER
+        play.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x99000000.toInt()) }
+        thumbBox.addView(play, FrameLayout.LayoutParams(Ui.dp(c, 40f), Ui.dp(c, 40f), Gravity.CENTER))
+        card.addView(thumbBox, LinearLayout.LayoutParams(Ui.dp(c, 150f), Ui.dp(c, 84f)))
+
+        val col = LinearLayout(c)
+        col.orientation = LinearLayout.VERTICAL
+        nextTag = Ui.text(c, "Próximo episódio", 12f, true, 0xFFB7BCCB.toInt())
+        nextName = Ui.text(c, "", 16f, true, Color.WHITE)
+        nextName.maxLines = 2
+        nextName.ellipsize = android.text.TextUtils.TruncateAt.END
+        nextSub = Ui.text(c, "", 13f, false, 0xFFD7DAE4.toInt())
+        val track = FrameLayout(c)
+        track.background = Ui.rect(c, 0x33FFFFFF, 3f)
+        nextFill = View(c)
+        nextFill.background = Ui.rect(c, Ui.ACC, 3f)
+        nextFill.pivotX = 0f
+        nextFill.scaleX = 0f
+        track.addView(nextFill, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        val hint = Ui.text(c, "OK assistir agora   ·   Voltar cancelar", 11f, false, 0xFF8D93A3.toInt())
+        col.addView(nextTag)
+        col.addView(nextName, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { topMargin = Ui.dp(c, 2f) })
+        col.addView(nextSub, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { topMargin = Ui.dp(c, 2f) })
+        col.addView(track, LinearLayout.LayoutParams(Ui.MATCH, Ui.dp(c, 4f)).apply { topMargin = Ui.dp(c, 8f) })
+        col.addView(hint, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { topMargin = Ui.dp(c, 6f) })
+        card.addView(col, LinearLayout.LayoutParams(Ui.dp(c, 250f), Ui.WRAP).apply { leftMargin = Ui.dp(c, 14f) })
+
+        card.setOnFocusChangeListener { v, f ->
+            bgd.setStroke(Ui.dp(c, 2f), if (f) Color.WHITE else 0x33FFFFFF)
+            v.animate().scaleX(if (f) 1.04f else 1f).scaleY(if (f) 1.04f else 1f).setDuration(160).start()
+        }
+        card.setOnClickListener { playNext() }
+        return card
+    }
+
+    private fun fillNext(nx: Episode) {
+        val cur = Session.queue.firstOrNull { it.key == key }
+        nextTag.text = if (cur != null && cur.season != nx.season) "Próxima temporada" else "Próximo episódio"
+        nextName.text = "T" + nx.season + " E" + nx.num + (if (nx.title.isNotBlank()) "  ·  " + nx.title else "")
+        val img = nx.poster.ifEmpty { Session.queuePoster }
+        if (img.isNotEmpty()) nextThumb.load(Img.thumb(img)) { crossfade(200) } else nextThumb.setImageDrawable(null)
+        nextSaved = Store.getPos(this, nx.key)   // já começou a ver? o cartão avisa e o episódio continua de onde parou
+    }
+
+    private fun updateNextProgress(left: Long, lead: Long, animate: Boolean) {
+        val sec = ((left + 999) / 1000).coerceAtLeast(0)
+        val resume = if (nextSaved > 10_000) "Continua de " + Ui.fmtTime(nextSaved) + "  ·  " else ""
+        nextSub.text = if (autoChain >= 2) resume + "Aperte OK para continuar" else resume + "Começa em " + sec + " s"
+        val f = (1f - left.toFloat() / lead).coerceIn(0f, 1f)
+        nextFill.animate().cancel()
+        if (animate) nextFill.animate().scaleX(f).setDuration(500).setInterpolator(android.view.animation.LinearInterpolator()).start()
+        else nextFill.scaleX = f
+    }
+
+    private fun showNext(nx: Episode, left: Long, lead: Long) {
+        fillNext(nx)
+        updateNextProgress(left, lead, false)
+        nextBtn.animate().cancel()
+        nextBtn.alpha = 0f
+        nextBtn.translationY = Ui.dp(this, 24f).toFloat()
+        nextBtn.visibility = View.VISIBLE
+        nextBtn.animate().alpha(1f).translationY(0f).setDuration(320)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        nextBtn.requestFocus()
     }
 
     private fun hideNext() {
-        countdown = -1
-        ui.removeCallbacks(countRun)
+        nextBtn.animate().cancel()
+        nextFill.animate().cancel()
+        nextBtn.alpha = 1f
+        nextBtn.translationY = 0f
         nextBtn.visibility = View.GONE
     }
 
@@ -1739,6 +1824,7 @@ class PlayerActivity : Activity() {
     override fun dispatchKeyEvent(ev: KeyEvent): Boolean {
         val code = ev.keyCode
         val down = ev.action == KeyEvent.ACTION_DOWN
+        if (down) autoChain = 0   // qualquer tecla do controle = tem gente assistindo
 
         if (optionsPanel.visibility == View.VISIBLE || chanPanel.visibility == View.VISIBLE || epPanel.visibility == View.VISIBLE) {
             if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_MENU) {
