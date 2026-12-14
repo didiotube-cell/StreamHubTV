@@ -204,8 +204,13 @@ object Cloud {
     private val lock = Any()
     private var appCtx: Context? = null
     private var lastPullAt = 0L
+    @Volatile private var pushPending = false
+
+    /** Resultado de uma sincronização: [error] != null = não deu certo (mensagem em português). */
+    class SyncResult(val changed: Boolean, val error: String?, val profiles: Int = 0)
 
     private val pushRunnable = Runnable {
+        pushPending = false
         val c = appCtx ?: return@Runnable
         Net.bg.execute { try { sync(c) } catch (e: Exception) { } }
     }
@@ -216,8 +221,20 @@ object Cloud {
         if (!loggedIn(app) || !configured) return
         appCtx = app
         prefs(app).edit().putBoolean("dirty", true).apply()
-        Net.ui.removeCallbacks(pushRunnable)
+        // não reinicia a contagem a cada mudança (o progresso do filme muda toda hora): envia no máximo a cada PUSH_DELAY_MS
+        if (pushPending) return
+        pushPending = true
         Net.ui.postDelayed(pushRunnable, PUSH_DELAY_MS)
+    }
+
+    /** Ao sair da tela/app: se há algo pendente, envia já (antes do sistema encerrar o app). */
+    fun flush(c: Context) {
+        val app = c.applicationContext
+        if (!loggedIn(app) || !configured) return
+        if (!prefs(app).getBoolean("dirty", false)) return
+        Net.ui.removeCallbacks(pushRunnable)
+        pushPending = false
+        Net.bg.execute { try { sync(app) } catch (e: Exception) { } }
     }
 
     /** Ao abrir/voltar para o app: confere a nuvem (no máximo 1x por minuto). [done](mudouLocal) roda na interface. */
@@ -230,33 +247,45 @@ object Cloud {
         syncAsync(app, done)
     }
 
-    fun syncAsync(c: Context, done: (Boolean) -> Unit = {}) {
+    fun syncAsync(c: Context, done: (Boolean) -> Unit = {}) = syncAsyncResult(c) { done(it.changed) }
+
+    /** Igual ao [syncAsync], mas devolve também o erro (se houver) e quantos perfis a conta tem. */
+    fun syncAsyncResult(c: Context, done: (SyncResult) -> Unit) {
         val app = c.applicationContext
         Net.bg.execute {
-            val changed = try { sync(app) } catch (e: Exception) { false }
-            Net.ui.post { done(changed) }
+            val r = try { syncNow(app) } catch (e: Exception) { SyncResult(false, netMsg(e)) }
+            Net.ui.post { done(r) }
         }
     }
 
     /** Sincroniza agora, na thread atual (use só em fundo). Devolve true se os dados LOCAIS mudaram (a tela deve recarregar). */
-    fun sync(c: Context): Boolean {
+    fun sync(c: Context): Boolean = syncNow(c).changed
+
+    private fun countLists(o: JSONObject?): Int = o?.optJSONArray("lists")?.length() ?: 0
+
+    fun syncNow(c: Context): SyncResult {
         synchronized(lock) {
-            if (!loggedIn(c) || !configured) return false
-            val tok = token(c) ?: return false
+            if (!loggedIn(c) || !configured) return SyncResult(false, "Você não está conectado a uma conta.")
+            val tok = token(c) ?: return SyncResult(false,
+                if (!loggedIn(c)) "Sua sessão expirou. Entre na conta de novo." else "Sem conexão com a internet. Tente de novo.")
             val uid = prefs(c).getString("uid", "").orEmpty()
             val p = prefs(c)
-            val r = http("GET", docUrl(uid), null, tok)
+            val r = try { http("GET", docUrl(uid), null, tok) } catch (e: Exception) { return SyncResult(false, netMsg(e)) }
             var changedLocal = false
             val dirty = p.getBoolean("dirty", false)
             val lastRemote = p.getLong("last_remote", 0L)
             if (r.code == 404) {
-                push(c, uid, tok, Store.exportState(c))
-                return false
+                // conta nova (nada na nuvem ainda): sobe tudo o que existe neste aparelho
+                val st = Store.exportState(c)
+                val err = try { push(c, uid, tok, st) } catch (e: Exception) { netMsg(e) }
+                return SyncResult(false, err, countLists(st))
             }
-            if (r.code !in 200..299) return false
+            if (r.code !in 200..299) return SyncResult(false, friendly(r))
             val doc = JSONObject(r.body).optJSONObject("fields")
             val remoteAt = doc?.optJSONObject("updatedAt")?.optString("integerValue")?.toLongOrNull() ?: 0L
             val remoteData = try { JSONObject(doc?.optJSONObject("data")?.optString("stringValue") ?: "{}") } catch (e: Exception) { JSONObject() }
+            var err: String? = null
+            var profiles = countLists(remoteData)
             when {
                 // nada pendente aqui e a nuvem tem algo mais novo: a nuvem vira a verdade
                 !dirty && lastRemote > 0L && remoteAt > lastRemote -> {
@@ -265,29 +294,39 @@ object Cloud {
                     changedLocal = true
                 }
                 // pendente aqui e a nuvem não mudou desde a última vez: só envia
-                dirty && lastRemote > 0L && remoteAt <= lastRemote -> push(c, uid, tok, Store.exportState(c))
-                // pendente aqui e a nuvem também mudou (ou 1º login): junta os dois e envia
+                dirty && lastRemote > 0L && remoteAt <= lastRemote -> {
+                    val st = Store.exportState(c)
+                    profiles = countLists(st)
+                    err = try { push(c, uid, tok, st) } catch (e: Exception) { netMsg(e) }
+                }
+                // pendente aqui e a nuvem também mudou (ou 1º login neste aparelho): junta os dois e envia
                 dirty || lastRemote == 0L -> {
                     val local = Store.exportState(c)
                     val merged = merge(local, remoteData)
                     Store.importState(c, merged)
-                    push(c, uid, tok, merged)
+                    profiles = countLists(merged)
+                    err = try { push(c, uid, tok, merged) } catch (e: Exception) { netMsg(e) }
                     changedLocal = true
                 }
                 else -> p.edit().putLong("last_sync_at", System.currentTimeMillis()).apply()
             }
-            return changedLocal
+            return SyncResult(changedLocal, err, profiles)
         }
     }
 
-    private fun push(c: Context, uid: String, tok: String, state: JSONObject) {
+    /** Envia o estado para a nuvem. Devolve null se deu certo, senão a mensagem de erro. */
+    private fun push(c: Context, uid: String, tok: String, state: JSONObject): String? {
         val now = System.currentTimeMillis()
         val body = JSONObject().put("fields", JSONObject()
             .put("data", JSONObject().put("stringValue", state.toString()))
             .put("updatedAt", JSONObject().put("integerValue", now.toString()))
             .put("email", JSONObject().put("stringValue", email(c)))).toString()
         val r = http("PATCH", docUrl(uid), body, tok)
-        if (r.code in 200..299) prefs(c).edit().putBoolean("dirty", false).putLong("last_remote", now).putLong("last_sync_at", now).apply()
+        if (r.code in 200..299) {
+            prefs(c).edit().putBoolean("dirty", false).putLong("last_remote", now).putLong("last_sync_at", now).apply()
+            return null
+        }
+        return friendly(r)
     }
 
     /** Junta nuvem + local sem perder nada: perfis por id, favoritos/assistidos somados, histórico pelo mais recente. */
@@ -360,6 +399,27 @@ object Cloud {
             for (i in 0 until ks.size - 60) hist.remove(ks[i])
         }
         out.put("hist", hist)
+
+        // séries concluídas (por perfil): soma os dois lados
+        val sd = JSONObject()
+        for (src in listOf(remote, local)) {
+            val o = src.optJSONObject("series_done") ?: continue
+            val ks = o.keys()
+            while (ks.hasNext()) {
+                val k = ks.next()
+                val set = LinkedHashSet<String>()
+                for (x in listOf(sd.optJSONArray(k), o.optJSONArray(k))) if (x != null) for (i in 0 until x.length()) set.add(x.optString(i))
+                val arr = JSONArray()
+                for (v in set) arr.put(v)
+                sd.put(k, arr)
+            }
+        }
+        out.put("series_done", sd)
+
+        // controle dos pais: o que já estiver ligado na nuvem vale
+        val rp = remote.has("parental")
+        out.put("parental", if (rp) remote.optBoolean("parental") else local.optBoolean("parental"))
+        out.put("pin", if (remote.optString("pin").isNotEmpty()) remote.optString("pin") else local.optString("pin"))
 
         val act = local.optString("active")
         out.put("active", if (lists.containsKey(act)) act else remote.optString("active"))

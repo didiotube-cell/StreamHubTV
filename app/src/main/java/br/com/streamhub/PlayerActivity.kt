@@ -624,6 +624,7 @@ class PlayerActivity : Activity() {
     override fun onStop() {
         super.onStop()
         save()
+        Cloud.flush(this)   // manda o progresso para a nuvem antes de sair
         release()
     }
 

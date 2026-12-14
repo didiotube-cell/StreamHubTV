@@ -88,9 +88,10 @@ object AccountUi {
                 if (status.isNotEmpty()) panel.addView(Ui.text(act, status, 14f, true, if (statusOk) 0xFF4ADE80.toInt() else 0xFFFF6B6B.toInt()), lp(12))
                 val sync = ProfileUi.bigBtn(act, R.drawable.pf_shuffle, "Sincronizar agora", true) {
                     doWork("Sincronizando…") { fin ->
-                        Cloud.syncAsync(act) { changed ->
-                            if (changed) onChanged()
-                            fin(null, "Tudo sincronizado.")
+                        Cloud.syncAsyncResult(act) { r ->
+                            if (r.changed) onChanged()
+                            if (r.error != null) fin(r.error, null)
+                            else fin(null, if (r.profiles > 0) "Tudo sincronizado (" + r.profiles + (if (r.profiles == 1) " perfil)." else " perfis).") else "Sincronizado, mas esta conta ainda não tem perfis salvos.")
                         }
                     }
                 }
@@ -128,12 +129,19 @@ object AccountUi {
 
                 fun afterAuth(fin: (String?, String?) -> Unit, err: String?) {
                     if (err != null) { fin(err, null); return }
-                    Cloud.syncAsync(act) { changed ->
-                        if (changed) onChanged()
-                        fin(null, "")
-                        // conectou: fecha o painel; a tela de trás já foi recarregada
-                        d.dismiss()
-                        android.widget.Toast.makeText(act, "Conta conectada: " + Cloud.email(act), android.widget.Toast.LENGTH_LONG).show()
+                    Cloud.syncAsyncResult(act) { r ->
+                        if (r.changed) onChanged()
+                        if (r.error != null) {
+                            // entrou, mas a sincronização falhou: mostra o motivo (não finge que deu certo)
+                            fin("Entrou na conta, mas não consegui sincronizar: " + r.error, null)
+                        } else {
+                            fin(null, "")
+                            d.dismiss()
+                            val n = r.profiles
+                            val msg = if (n > 0) "Conta conectada: " + Cloud.email(act) + " — " + n + (if (n == 1) " perfil sincronizado" else " perfis sincronizados")
+                                else "Conta conectada: " + Cloud.email(act) + ". Ainda não há dados salvos nesta conta."
+                            android.widget.Toast.makeText(act, msg, android.widget.Toast.LENGTH_LONG).show()
+                        }
                     }
                 }
 

@@ -98,6 +98,7 @@ class MainActivity : Activity(), PageHost {
         resumed = false
         LicenseGuard.stop(this)
         preview.stop()
+        Cloud.flush(this)   // envia mudanças pendentes para a conta antes de sair do app
     }
 
     override fun onDestroy() {
@@ -343,19 +344,134 @@ class MainActivity : Activity(), PageHost {
         else if (!homeShown && Store.lists(this).isNotEmpty() && Session.info == null) showProfiles()
     }
 
+    /** Capas de filmes/séries em alta (TMDB) para o fundo da tela inicial; guarda a última lista para funcionar sem internet. */
+    private fun loadWelcomePosters(done: (List<String>) -> Unit) {
+        val sp = getSharedPreferences("welcome", MODE_PRIVATE)
+        val saved = sp.getString("posters", "").orEmpty().split("|").filter { it.startsWith("/") }
+        if (saved.isNotEmpty()) done(saved)
+        if (TMDB_API_KEY.isEmpty()) return
+        Net.bg.execute {
+            val list = try {
+                val o = org.json.JSONObject(Net.getQuick("https://api.themoviedb.org/3/trending/all/week?language=pt-BR&api_key=" + TMDB_API_KEY))
+                val a = o.optJSONArray("results")
+                val out = ArrayList<String>()
+                if (a != null) for (i in 0 until a.length()) {
+                    val pp = a.optJSONObject(i)?.optString("poster_path").orEmpty()
+                    if (pp.startsWith("/")) out.add(pp)
+                }
+                out
+            } catch (ex: Exception) { ArrayList<String>() }
+            if (list.size >= 12 && list.take(24) != saved.take(24)) {
+                sp.edit().putString("posters", list.take(40).joinToString("|")).apply()
+                if (saved.isEmpty()) Net.ui.post { if (!isFinishing && !isDestroyed) done(list.take(40)) }
+            }
+        }
+    }
+
+    /** Botão em pílula da tela inicial: dourado (cheio) ou escuro com borda branca. */
+    private fun welcomeBtn(label: String, gold: Boolean, onClick: () -> Unit): TextView {
+        val t = TextView(this)
+        t.text = label
+        t.textSize = 20f
+        t.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        t.gravity = Gravity.CENTER
+        t.setTextColor(if (gold) 0xFF1A1206.toInt() else Color.WHITE)
+        t.setPadding(Ui.dp(this, 34f), Ui.dp(this, 13f), Ui.dp(this, 34f), Ui.dp(this, 13f))
+        t.isFocusable = true
+        t.isClickable = true
+        fun bg(focused: Boolean): GradientDrawable = GradientDrawable().apply {
+            cornerRadius = Ui.dp(this@MainActivity, 40f).toFloat()
+            if (gold) {
+                orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                colors = intArrayOf(0xFFF6D98F.toInt(), 0xFFD9A441.toInt())
+                setStroke(Ui.dp(this@MainActivity, if (focused) 3f else 1f), if (focused) Color.WHITE else 0x66FFFFFF)
+            } else {
+                setColor(0xFF0B0F1A.toInt())
+                setStroke(Ui.dp(this@MainActivity, if (focused) 4f else 2f), Color.WHITE)
+            }
+        }
+        t.background = bg(false)
+        t.setOnFocusChangeListener { v, f ->
+            t.background = bg(f)
+            v.animate().scaleX(if (f) 1.08f else 1f).scaleY(if (f) 1.08f else 1f).setDuration(120).start()
+        }
+        t.setOnClickListener { onClick() }
+        return t
+    }
+
     private fun showWelcome() {
         homeShown = false
+        val frame = FrameLayout(this)
+        frame.setBackgroundColor(Color.BLACK)
+        frame.clipChildren = true
+
+        // fundo: mosaico de capas inclinado (como na tela de entrada dos apps de streaming), bem escurecido
+        val fallback = ImageView(this)
+        fallback.scaleType = ImageView.ScaleType.CENTER_CROP
+        fallback.setImageResource(R.drawable.banner)
+        fallback.alpha = 0.35f
+        frame.addView(fallback, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+
+        val dm = resources.displayMetrics
+        val mosaic = LinearLayout(this)
+        mosaic.orientation = LinearLayout.VERTICAL
+        val pw = Ui.dp(this, 128f)
+        val ph = Ui.dp(this, 192f)
+        val gap = Ui.dp(this, 8f)
+        val cols = (dm.widthPixels * 1.5f / (pw + gap)).toInt() + 2
+        val rows = (dm.heightPixels * 1.5f / (ph + gap)).toInt() + 2
+        val cells = ArrayList<ImageView>()
+        for (r in 0 until rows) {
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.translationX = if (r % 2 == 0) 0f else -(pw / 2f)
+            for (cc in 0 until cols) {
+                val iv = ImageView(this)
+                iv.scaleType = ImageView.ScaleType.CENTER_CROP
+                iv.setBackgroundColor(0xFF1B1F2A.toInt())
+                cells.add(iv)
+                row.addView(iv, LinearLayout.LayoutParams(pw, ph).apply { setMargins(gap / 2, gap / 2, gap / 2, gap / 2) })
+            }
+            mosaic.addView(row)
+        }
+        val mw = cols * (pw + gap)
+        val mh = rows * (ph + gap)
+        val holder = FrameLayout(this)
+        holder.addView(mosaic, FrameLayout.LayoutParams(mw, mh))
+        holder.rotation = -9f
+        frame.addView(holder, FrameLayout.LayoutParams(mw, mh, Gravity.CENTER))
+        loadWelcomePosters { posters ->
+            if (posters.isEmpty() || isFinishing || isDestroyed) return@loadWelcomePosters
+            for ((i, iv) in cells.withIndex()) {
+                val u = Img.tmdbBack(posters[(i * 7 + i / cols) % posters.size], "w185")
+                iv.load(u) { crossfade(300) }
+            }
+            fallback.visibility = View.GONE
+        }
+
+        // escurece: o centro (logo e botões) fica bem legível
+        val shade = View(this)
+        shade.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(0xCC000000.toInt(), 0xB3000000.toInt(), 0xCC000000.toInt()))
+        frame.addView(shade, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
-        col.gravity = Gravity.CENTER
-        col.addView(Ui.text(this, "Dnet TV", 40f, true, Ui.ACC))
-        val sub = Ui.text(this, "Seu player de listas IPTV. Sem cadastro e sem pagamento.", 16f, false, Ui.DIM)
-        sub.setPadding(0, Ui.dp(this, 6f), 0, Ui.dp(this, 22f))
-        col.addView(sub)
-        col.addView(Ui.heroBtn(this, "Criar meu perfil", true) { showAddList(false, true) })
-        if (Cloud.configured) col.addView(Ui.heroBtn(this, "Já tenho conta (entrar)", false) { showAccount() },
-            LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { topMargin = Ui.dp(this@MainActivity, 12f) })
-        setScreen(col)
+        col.gravity = Gravity.CENTER_HORIZONTAL
+        val logo = ImageView(this)
+        logo.setImageResource(R.drawable.logo_nav)
+        logo.scaleType = ImageView.ScaleType.FIT_CENTER
+        col.addView(logo, LinearLayout.LayoutParams(Ui.dp(this, 460f), Ui.dp(this, 270f)))
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER
+        val create = welcomeBtn("Criar perfil", true) { showAddList(false, true) }
+        row.addView(create, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { rightMargin = Ui.dp(this@MainActivity, 18f) })
+        if (Cloud.configured) row.addView(welcomeBtn("Entrar com conta", false) { showAccount() })
+        col.addView(row, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { topMargin = Ui.dp(this@MainActivity, 22f) })
+        frame.addView(col, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.CENTER))
+        setScreen(frame)
+        create.post { create.requestFocus() }
     }
 
     // catálogo do perfil em foco já montado em segundo plano: ao apertar OK o perfil abre sem esperar a leitura da lista

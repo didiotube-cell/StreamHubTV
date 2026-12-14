@@ -147,6 +147,7 @@ object Store {
         val s = HashSet<String>(p(c).getStringSet("series_done_$profile", emptySet()) ?: emptySet())
         if (on) s.add(key) else s.remove(key)
         p(c).edit().putStringSet("series_done_$profile", s).apply()
+        Cloud.changed(c)
     }
 
     // ---------- modo sono (por perfil) ----------
@@ -185,9 +186,9 @@ object Store {
 
     // ---------- controle dos pais ----------
     fun parentalOn(c: Context) = p(c).getBoolean("parental", false)
-    fun setParental(c: Context, on: Boolean) { p(c).edit().putBoolean("parental", on).apply() }
+    fun setParental(c: Context, on: Boolean) { p(c).edit().putBoolean("parental", on).apply(); Cloud.changed(c) }
     fun pin(c: Context): String = p(c).getString("pin", "") ?: ""
-    fun setPin(c: Context, pin: String) { p(c).edit().putString("pin", pin).apply() }
+    fun setPin(c: Context, pin: String) { p(c).edit().putString("pin", pin).apply(); Cloud.changed(c) }
 
     // ---------- nuvem (Cloud.kt): tudo que é do usuário, num JSON só ----------
     /** Perfis (com avatar/foto e configuração Xtream/M3U), Minha lista, Continuar assistindo, avaliações e assistidos. */
@@ -203,6 +204,17 @@ object Store {
         for (k in (p(c).getStringSet("watched", emptySet()) ?: emptySet())) w.put(k)
         o.put("watched", w)
         o.put("active", active(c))
+        val sd = JSONObject()
+        for ((k, v) in p(c).all) {
+            if (k.startsWith("series_done_") && v is Set<*>) {
+                val a = JSONArray()
+                for (x in v) a.put(x.toString())
+                sd.put(k.removePrefix("series_done_"), a)
+            }
+        }
+        o.put("series_done", sd)
+        o.put("parental", parentalOn(c))
+        o.put("pin", pin(c))
         return o
     }
 
@@ -214,6 +226,16 @@ object Store {
         o.optJSONObject("hist")?.let { e.putString("hist", it.toString()) }
         o.optJSONObject("ratings")?.let { e.putString("ratings", it.toString()) }
         o.optJSONArray("watched")?.let { a -> e.putStringSet("watched", HashSet<String>().apply { for (i in 0 until a.length()) add(a.optString(i)) }) }
+        o.optJSONObject("series_done")?.let { sd ->
+            val ks = sd.keys()
+            while (ks.hasNext()) {
+                val k = ks.next()
+                val a = sd.optJSONArray(k) ?: continue
+                e.putStringSet("series_done_$k", HashSet<String>().apply { for (i in 0 until a.length()) add(a.optString(i)) })
+            }
+        }
+        if (o.has("parental")) e.putBoolean("parental", o.optBoolean("parental"))
+        if (o.has("pin")) e.putString("pin", o.optString("pin"))
         val act = o.optString("active")
         val ids = HashSet<String>()
         o.optJSONArray("lists")?.let { a -> for (i in 0 until a.length()) ids.add(a.optJSONObject(i)?.optString("id").orEmpty()) }
