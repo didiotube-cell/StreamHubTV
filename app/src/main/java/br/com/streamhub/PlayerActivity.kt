@@ -666,7 +666,9 @@ class PlayerActivity : Activity() {
             val hw = all.filter { it.hardwareAccelerated }
             if (mime.startsWith("video/") && hw.size > 1) hw.drop(1) + hw.first() + all.filter { !it.hardwareAccelerated } else all
         }
-        val p = ExoPlayer.Builder(this)
+        // vindo da prévia da aba Canais: adota o player que já está tocando (sem recarregar o canal)
+        val adopted: ExoPlayer? = if (kind == K_LIVE && (!af || (level == 0 && smartStage == 0))) PlayerHandoff.take(url) else null
+        val p = adopted ?: ExoPlayer.Builder(this)
             .setRenderersFactory(rf)
             .setTrackSelector(ts)
             .setLoadControl(loadControl(af))
@@ -778,7 +780,13 @@ class PlayerActivity : Activity() {
             else -> C.TIME_UNSET
         }
         resumeAt = C.TIME_UNSET
-        startCand(p, startPos)
+        if (adopted != null) {
+            adopted.volume = 1f
+            adopted.playWhenReady = true
+            idx = cands.indexOfFirst { it.localConfiguration?.uri?.toString() == url }.let { if (it < 0) 0 else it }
+            triedIdx.add(idx)
+            prevState = adopted.playbackState
+        } else startCand(p, startPos)
         ui.postDelayed(ticker, 500)
         ui.removeCallbacks(sleepRun)
         ui.postDelayed(sleepRun, 1000)
