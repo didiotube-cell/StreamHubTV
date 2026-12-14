@@ -48,8 +48,8 @@ object Cloud {
     // ----------------------------------------------------------------------------------------
     //  >>>>>>>>>>>>>>>>>>>>>>>>>   COLE AQUI AS CHAVES DO SEU FIREBASE   <<<<<<<<<<<<<<<<<<<<<<<<<
     // ----------------------------------------------------------------------------------------
-    const val FIREBASE_API_KEY = "COLE_AQUI_A_CHAVE_DE_API_DA_WEB"
-    const val FIREBASE_PROJECT_ID = "COLE_AQUI_O_ID_DO_PROJETO"
+    const val FIREBASE_API_KEY = "AIzaSyBCD_czSyn_Ga-xFzk2eZOHZQJZilqDZ-I"
+    const val FIREBASE_PROJECT_ID = "dnet-tv--acesso"
     // ----------------------------------------------------------------------------------------
 
     /** Segundos depois da última mudança local até enviar para a nuvem (junta várias mudanças num envio só). */
