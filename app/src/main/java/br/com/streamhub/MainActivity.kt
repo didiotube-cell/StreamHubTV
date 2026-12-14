@@ -368,32 +368,49 @@ class MainActivity : Activity(), PageHost {
         }
     }
 
-    /** Botão em pílula da tela inicial: dourado (cheio) ou escuro com borda branca. */
+    /** Botão em pílula da tela inicial: dourado (cheio) ou escuro com borda branca. Cresce e acende suave ao receber foco. */
     private fun welcomeBtn(label: String, gold: Boolean, onClick: () -> Unit): TextView {
         val t = TextView(this)
         t.text = label
         t.textSize = 20f
         t.typeface = android.graphics.Typeface.DEFAULT_BOLD
         t.gravity = Gravity.CENTER
-        t.setTextColor(if (gold) 0xFF1A1206.toInt() else Color.WHITE)
         t.setPadding(Ui.dp(this, 34f), Ui.dp(this, 13f), Ui.dp(this, 34f), Ui.dp(this, 13f))
         t.isFocusable = true
         t.isClickable = true
-        fun bg(focused: Boolean): GradientDrawable = GradientDrawable().apply {
-            cornerRadius = Ui.dp(this@MainActivity, 40f).toFloat()
+        val strokeW = Ui.dp(this, 3f)
+        val idleStroke = if (gold) 0x66FFFFFF else 0xB3FFFFFF.toInt()
+        val bgd = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 1000f   // pílula perfeita: raio maior que a metade da altura = pontas sempre redondas
             if (gold) {
                 orientation = GradientDrawable.Orientation.TOP_BOTTOM
                 colors = intArrayOf(0xFFF6D98F.toInt(), 0xFFD9A441.toInt())
-                setStroke(Ui.dp(this@MainActivity, if (focused) 3f else 1f), if (focused) Color.WHITE else 0x66FFFFFF)
-            } else {
-                setColor(0xFF0B0F1A.toInt())
-                setStroke(Ui.dp(this@MainActivity, if (focused) 4f else 2f), Color.WHITE)
-            }
+            } else setColor(0xFF0B0F1A.toInt())
+            setStroke(strokeW, idleStroke)
         }
-        t.background = bg(false)
+        t.background = bgd
+        t.setTextColor(if (gold) 0xFF1A1206.toInt() else Color.WHITE)
+        val ev = android.animation.ArgbEvaluator()
+        var anim: android.animation.ValueAnimator? = null
         t.setOnFocusChangeListener { v, f ->
-            t.background = bg(f)
-            v.animate().scaleX(if (f) 1.08f else 1f).scaleY(if (f) 1.08f else 1f).setDuration(120).start()
+            anim?.cancel()
+            val from = (v.tag as? Float) ?: if (f) 0f else 1f
+            val to = if (f) 1f else 0f
+            anim = android.animation.ValueAnimator.ofFloat(from, to).apply {
+                duration = 220
+                interpolator = android.view.animation.DecelerateInterpolator(1.6f)
+                addUpdateListener { a ->
+                    val k = a.animatedValue as Float
+                    v.tag = k
+                    val sc = 1f + 0.10f * k
+                    v.scaleX = sc; v.scaleY = sc
+                    v.translationZ = Ui.dp(this@MainActivity, 10f) * k
+                    bgd.setStroke(strokeW, ev.evaluate(k, idleStroke, Color.WHITE) as Int)
+                    if (!gold) bgd.setColor(ev.evaluate(k, 0xFF0B0F1A.toInt(), 0xFF1B2440.toInt()) as Int)
+                }
+                start()
+            }
         }
         t.setOnClickListener { onClick() }
         return t
@@ -418,8 +435,8 @@ class MainActivity : Activity(), PageHost {
         val pw = Ui.dp(this, 128f)
         val ph = Ui.dp(this, 192f)
         val gap = Ui.dp(this, 8f)
-        val cols = (dm.widthPixels * 1.5f / (pw + gap)).toInt() + 2
-        val rows = (dm.heightPixels * 1.5f / (ph + gap)).toInt() + 2
+        val cols = (dm.widthPixels * 1.18f / (pw + gap)).toInt() + 2
+        val rows = (dm.heightPixels * 1.34f / (ph + gap)).toInt() + 2   // cobre a tela mesmo com a inclinação de 9° (antes 1,5x: ~40% mais capas à toa)
         val cells = ArrayList<ImageView>()
         for (r in 0 until rows) {
             val row = LinearLayout(this)
@@ -439,14 +456,27 @@ class MainActivity : Activity(), PageHost {
         val holder = FrameLayout(this)
         holder.addView(mosaic, FrameLayout.LayoutParams(mw, mh))
         holder.rotation = -9f
+        holder.alpha = 0f
+        holder.setLayerType(View.LAYER_TYPE_HARDWARE, null)   // o mosaico vira uma textura só: animar os botões não redesenha as capas a cada quadro
         frame.addView(holder, FrameLayout.LayoutParams(mw, mh, Gravity.CENTER))
         loadWelcomePosters { posters ->
             if (posters.isEmpty() || isFinishing || isDestroyed) return@loadWelcomePosters
-            for ((i, iv) in cells.withIndex()) {
-                val u = Img.tmdbBack(posters[(i * 7 + i / cols) % posters.size], "w185")
-                iv.load(u) { crossfade(300) }
+            var ready = 0
+            var shown = false
+            val reveal = {
+                if (!shown && !isFinishing && !isDestroyed) {
+                    shown = true
+                    holder.animate().alpha(1f).setDuration(450).withEndAction { fallback.visibility = View.GONE }.start()
+                }
             }
-            fallback.visibility = View.GONE
+            Net.ui.postDelayed({ reveal() }, 1500)   // não espera as últimas capas: mostra o que já chegou
+            for ((i, iv) in cells.withIndex()) {
+                val u = Img.tmdbBack(posters[(i * 7 + i / cols) % posters.size], "w342")   // w342: bem mais nítido que w185 neste tamanho
+                iv.load(u) {
+                    size(pw, ph)
+                    listener(onSuccess = { _, _ -> ready++; if (ready >= 6) reveal() })
+                }
+            }
         }
 
         // escurece: o centro (logo e botões) fica bem legível
@@ -458,6 +488,8 @@ class MainActivity : Activity(), PageHost {
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
         col.gravity = Gravity.CENTER_HORIZONTAL
+        col.clipChildren = false
+        col.clipToPadding = false
         val logo = ImageView(this)
         logo.setImageResource(R.drawable.logo_nav)
         logo.scaleType = ImageView.ScaleType.FIT_CENTER
@@ -465,6 +497,9 @@ class MainActivity : Activity(), PageHost {
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.CENTER
+        row.clipChildren = false
+        row.clipToPadding = false
+        row.setPadding(Ui.dp(this, 24f), Ui.dp(this, 16f), Ui.dp(this, 24f), Ui.dp(this, 16f))
         val create = welcomeBtn("Criar perfil", true) { showAddList(false, true) }
         row.addView(create, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { rightMargin = Ui.dp(this@MainActivity, 18f) })
         if (Cloud.configured) row.addView(welcomeBtn("Entrar com conta", false) { showAccount() })
