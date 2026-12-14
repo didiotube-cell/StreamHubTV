@@ -950,6 +950,7 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
     val coverView: View get() = img
     private val tag = Ui.text(c, "", 11f, true, 0xFFD0D0D0.toInt())
     private val title = Ui.text(c, "", 40f, true, Color.WHITE)
+    private val logoIv = ImageView(c)   // arte do nome (TMDB) no lugar do texto
     private val meta = TextView(c)
     private val plot = Ui.text(c, "", 15f, false, 0xFFEDEDED.toInt())
     private val badge = Ui.text(c, "★  Achamos que você vai gostar!", 12f, true, Color.WHITE)
@@ -983,6 +984,12 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
         title.setPadding(0, Ui.dp(c, 4f), 0, Ui.dp(c, 4f))
         title.setShadowLayer(8f, 0f, 2f, Color.BLACK)
         col.addView(title)
+        logoIv.adjustViewBounds = true
+        logoIv.scaleType = ImageView.ScaleType.FIT_START
+        logoIv.maxWidth = Ui.dp(c, 340f)
+        logoIv.maxHeight = Ui.dp(c, 110f)
+        logoIv.visibility = View.GONE
+        col.addView(logoIv, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { topMargin = Ui.dp(c, 4f); bottomMargin = Ui.dp(c, 6f) })
         meta.textSize = 13f
         meta.setTextColor(0xFFE0E0E0.toInt())
         meta.setPadding(0, 0, 0, Ui.dp(c, 6f))
@@ -1015,6 +1022,16 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
             else -> "S É R I E"
         }
         Ui.titleStyle(title, itm?.group ?: "", hr.title, hr.kind)
+        title.visibility = View.VISIBLE
+        logoIv.visibility = View.GONE
+        if (hr.kind != K_LIVE) {
+            Img.titleLogo(context, cardTitle(hr), cardKind(hr)) { u ->
+                if (card === hr) logoIv.load(u) {
+                    crossfade(true)
+                    listener(onSuccess = { _, _ -> if (card === hr) { title.visibility = View.GONE; logoIv.visibility = View.VISIBLE } })
+                }
+            }
+        }
         meta.text = cardMeta(hr)
         plot.text = itm?.plot ?: ""
         plot.visibility = if (plot.text.isEmpty()) View.GONE else View.VISIBLE

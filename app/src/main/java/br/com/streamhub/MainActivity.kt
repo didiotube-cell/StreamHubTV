@@ -47,6 +47,9 @@ class MainActivity : Activity(), PageHost {
     private var pendingPhoto = ""
     private var tabRun: Runnable? = null
     private var heroPrevRun: Runnable? = null
+    private var heroCards: List<Card> = emptyList()   // destaques que se alternam na Início (novidades da lista)
+    private var heroIdx = 0
+    private var heroRotRun: Runnable? = null
     private var lastAligned = -1
     private val REQ_FILE = 77
     private val REQ_PHOTO = 78
@@ -1488,6 +1491,8 @@ class MainActivity : Activity(), PageHost {
         preview.stop()
         heroTok++
         heroPrevRun?.let { Net.ui.removeCallbacks(it) }
+        heroRotRun?.let { Net.ui.removeCallbacks(it) }
+        heroRotRun = null
         ct.removeAllViews()
         pageRv = null
         pageAd = null
@@ -1530,6 +1535,7 @@ class MainActivity : Activity(), PageHost {
             }, 800L + 200L * ri)
         }
         if (hero != null) loadHeroExtra(hero)
+        startHeroRotation()
         if (grab) focusInitial(rv, 300)
     }
 
@@ -1549,6 +1555,48 @@ class MainActivity : Activity(), PageHost {
                 else nav?.focusSelected()
             }
         }, delay)
+    }
+
+    /** Na Início o quadro grande passa pelas novidades da lista (capa do TMDB + logo do nome), uma a cada ~8 s. */
+    private fun startHeroRotation() {
+        heroRotRun?.let { Net.ui.removeCallbacks(it) }
+        heroRotRun = null
+        val list = heroCards
+        if (tab != 0 || list.size < 2) return
+        // já deixa a arte (banner e logo) das próximas no disco/memória, para a troca ser suave
+        for (c in list) {
+            val t = cardTitle(c); val k = cardKind(c)
+            Tmdb.basic(this, t, k, 0) { b -> if (b.id != 0) Tmdb.art(this, t, k, 0) { a ->
+                if (a.logo.isNotEmpty()) Img.warm(this, Img.artLogoBig(a.logo), Ui.dp(this, 340f), Ui.dp(this, 110f))
+            } }
+        }
+        val tick = object : Runnable {
+            override fun run() {
+                if (isFinishing || isDestroyed || !homeShown || tab != 0 || pageRv == null) return
+                var wait = 8000L
+                val vh = pageAd?.heroVH
+                if (!resumed || blocked || lastAligned > 0 || vh == null) {
+                    wait = 3000L   // usuário desceu para as filas (ou app em segundo plano): espera
+                } else if (preview.active) {
+                    preview.stop()   // o trailer do primeiro destaque já passou da hora: segue o rodízio
+                    rotateHero()
+                } else rotateHero()
+                Net.ui.postDelayed(this, wait)
+            }
+        }
+        heroRotRun = tick
+        Net.ui.postDelayed(tick, 9000)
+    }
+
+    private fun rotateHero() {
+        val list = heroCards
+        if (list.size < 2) return
+        heroIdx = (heroIdx + 1) % list.size
+        val c = list[heroIdx]
+        pageAd?.rebindHero(c)
+        val itm = c.data as? Item ?: return
+        val inf = Session.info ?: return
+        Loader.ensureExtra(inf, itm, Loader.HERO) { if (pageAd?.heroVH?.hero?.card === c) pageAd?.rebindHero(c) }
     }
 
     /** Busca banner HD, sinopse e trailer do destaque e liga a prévia em vídeo. */
@@ -1870,9 +1918,11 @@ class MainActivity : Activity(), PageHost {
                     if (trendMovies.isNotEmpty()) rows.add(Row("Filmes em alta", trendMovies, false))
                     if (trendSeries.isNotEmpty()) rows.add(Row("Séries em alta", trendSeries, false))
                 }
+                heroCards = recent.filter { it.kind != K_LIVE }.take(8).map { card(it) }
+                heroIdx = 0
                 if (recent.isNotEmpty()) {
                     rows.add(Row("Adicionados recentemente", recent.map { card(it) }, false))
-                    hero = card(recent[0])
+                    hero = heroCards.firstOrNull() ?: card(recent[0])
                     rows.add(Row("Top 10 em novidades", recent.take(10).map { card(it) }, false, true))
                 }
                 becauseRow(cat, -1)?.let { rows.add(it) }
