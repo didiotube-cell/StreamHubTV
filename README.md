@@ -8,7 +8,7 @@ o usuário abre, adiciona a própria lista e assiste. O app **não traz canais n
 - **M3U/M3U8**: por link ou arquivo do aparelho.
 - Várias listas salvas; trocar, renomear, remover e atualizar em Configurações.
 
-## Versão 3.5 (nova aba Canais)
+## Versão 5.0 (nova aba Canais)
 - **Nova interface da TV Ao Vivo**: painel de categorias com ícones à esquerda (com "Favoritos" no fim), **Grade de canais** no centro (número, logo, programa no ar, barra de progresso, % e horário) e, à direita, **Preview em tempo real** com o painel **Detalhes**.
 - Detalhes: nome e número do canal, programa no ar, selos de qualidade (do nome do canal e do vídeo real: resolução e FPS), cartão **A Seguir** e botões **Assistir em tela cheia**, **Favorito** (estrela) e **Guia de Programação**.
 - Controle remoto: OK no canal mostra a prévia (ela só aparece ao apertar OK); OK de novo (ou o botão roxo) abre em tela cheia **sem recarregar** (o mesmo player da prévia é entregue ao player de tela cheia; com o anti-travas em nível reforçado o player é recriado). ▶ no canal vai para o botão Assistir; ◀ volta às categorias. Lupa ao lado de "Grade de canais" para buscar.
