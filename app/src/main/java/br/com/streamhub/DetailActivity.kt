@@ -205,6 +205,22 @@ class DetailActivity : Activity() {
         Ui.titleStyle(title, x.group, x.title, x.kind)
         title.setPadding(0, Ui.dp(this, 4f), 0, Ui.dp(this, 8f))
         col.addView(title, LinearLayout.LayoutParams((dm.widthPixels * 0.5f).toInt(), Ui.WRAP))
+        // arte do nome vinda do TMDB no lugar do texto (se o TMDB não tiver, fica o texto)
+        val logo = ImageView(this)
+        logo.adjustViewBounds = true
+        logo.scaleType = ImageView.ScaleType.FIT_START
+        logo.maxWidth = (dm.widthPixels * 0.38f).toInt()
+        logo.maxHeight = Ui.dp(this, 120f)
+        logo.visibility = View.GONE
+        col.addView(logo, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { bottomMargin = Ui.dp(this@DetailActivity, 8f) })
+        Img.titleLogo(this, x.title, x.kind) { u ->
+            if (!isFinishing && !isDestroyed) {
+                logo.load(u) {
+                    crossfade(true)
+                    listener(onSuccess = { _, _ -> if (!isFinishing && !isDestroyed) { title.visibility = View.GONE; logo.visibility = View.VISIBLE } })
+                }
+            }
+        }
 
         val metaRow = LinearLayout(this)
         metaRow.orientation = LinearLayout.HORIZONTAL

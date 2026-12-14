@@ -38,6 +38,15 @@ object Img {
     /** Banner (16:9) e logo do título vindos do TMDB (caminho começa com "/"). */
     fun artBack(path: String): String = "https://image.tmdb.org/t/p/w780" + path
     fun artLogo(path: String): String = "https://image.tmdb.org/t/p/w300" + path
+    fun artLogoBig(path: String): String = "https://image.tmdb.org/t/p/w500" + path
+
+    /** Logo (arte do nome) do filme/série no TMDB. [cb] só é chamado se existir, na thread da tela, com o link da imagem. */
+    fun titleLogo(c: Context, title: String, kind: Int, cb: (String) -> Unit) {
+        if (title.isEmpty() || kind == K_LIVE) return
+        val pa = Tmdb.peekArt(c, title, kind)
+        if (pa != null) { if (pa.logo.isNotEmpty()) cb(artLogoBig(pa.logo)); return }
+        Tmdb.art(c, title, kind) { a -> if (a.logo.isNotEmpty()) cb(artLogoBig(a.logo)) }
+    }
 
     /** Pré-carga das capas dos cartões: pergunta ao TMDB (fila de baixa prioridade) e já baixa a imagem. */
     fun prefetchCards(c: Context, cards: List<Card>, w: Int, h: Int) {

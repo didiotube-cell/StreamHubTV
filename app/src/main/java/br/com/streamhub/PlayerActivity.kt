@@ -140,6 +140,8 @@ class PlayerActivity : Activity() {
     private lateinit var epBtn: View
     private var btnMode = false
     private lateinit var titleTv: TextView
+    private lateinit var titleLogo: ImageView
+    private var logoName = ""
     private lateinit var curTv: TextView
     private lateinit var durTv: TextView
     private lateinit var seekBar: ProgressBar
@@ -310,6 +312,13 @@ class PlayerActivity : Activity() {
         titleTv.maxLines = 2
         titleTv.setShadowLayer(8f, 0f, 3f, 0x99000000.toInt())
         topInfo.addView(titleTv, LinearLayout.LayoutParams(Ui.dp(this, 760f), Ui.WRAP))
+        titleLogo = ImageView(this)
+        titleLogo.adjustViewBounds = true
+        titleLogo.scaleType = ImageView.ScaleType.FIT_START
+        titleLogo.maxWidth = Ui.dp(this, 420f)
+        titleLogo.maxHeight = Ui.dp(this, 110f)
+        titleLogo.visibility = View.GONE
+        topInfo.addView(titleLogo, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP))
         epTv = Ui.text(this, "", 22f, true, Color.WHITE)
         epTv.setPadding(0, Ui.dp(this, 10f), 0, 0)
         topInfo.addView(epTv, LinearLayout.LayoutParams(Ui.dp(this, 760f), Ui.WRAP))
@@ -777,9 +786,10 @@ class PlayerActivity : Activity() {
                         Session.dirty = true
                     }
                     if (nx != null && !nextDismissed) {
-                        hideNext()
-                        if (autoChain >= 2) askStillWatching(1)   // 3 episódios seguidos sem tocar no controle: confirma se ainda tem alguém
-                        else { autoChain++; playNext() }
+                        // acabou o episódio: NÃO passa sozinho; o cartão fica na tela esperando o usuário apertar OK
+                        if (nextBtn.visibility != View.VISIBLE) showNext(nx, 0L, 20_000L)
+                        else updateNextProgress(0L, 20_000L, false)
+                        nextBtn.requestFocus()
                     } else finish()
                 }
             }
@@ -1218,7 +1228,7 @@ class PlayerActivity : Activity() {
     private fun updateNextProgress(left: Long, lead: Long, animate: Boolean) {
         val sec = ((left + 999) / 1000).coerceAtLeast(0)
         val resume = if (nextSaved > 10_000) "Continua de " + Ui.fmtTime(nextSaved) + "  ·  " else ""
-        nextSub.text = if (autoChain >= 2) resume + "Aperte OK para continuar" else resume + "Começa em " + sec + " s"
+        nextSub.text = resume + "Aperte OK para assistir"
         val f = (1f - left.toFloat() / lead).coerceIn(0f, 1f)
         nextFill.animate().cancel()
         if (animate) nextFill.animate().scaleX(f).setDuration(500).setInterpolator(android.view.animation.LinearInterpolator()).start()
@@ -1666,6 +1676,27 @@ class PlayerActivity : Activity() {
         showControls()
     }
 
+    /** Troca o nome em texto pela arte do nome (TMDB) quando existir; a série usa o nome da série, não o do episódio. */
+    private fun updateTitleLogo() {
+        if (kind == K_LIVE) { titleLogo.visibility = View.GONE; titleTv.visibility = View.VISIBLE; return }
+        val name = if (kind == K_SERIES) Session.queueTitle.ifEmpty { title } else title
+        if (name == logoName) return   // já é o logo (ou o texto) deste título
+        logoName = name
+        titleLogo.visibility = View.GONE
+        titleTv.visibility = View.VISIBLE
+        val k = if (kind == K_SERIES) K_SERIES else K_MOVIE
+        Img.titleLogo(this, name, k) { u ->
+            if (!isFinishing && !isDestroyed && logoName == name) {
+                titleLogo.load(u) {
+                    crossfade(true)
+                    listener(onSuccess = { _, _ ->
+                        if (!isFinishing && !isDestroyed && logoName == name) { titleTv.visibility = View.GONE; titleLogo.visibility = View.VISIBLE }
+                    })
+                }
+            }
+        }
+    }
+
     /** Título grande, episódio e sinopse da tela de controle. */
     private fun fillInfo() {
         var plot = ""
@@ -1681,6 +1712,7 @@ class PlayerActivity : Activity() {
             titleTv.text = title
             plot = Session.catalog?.byKey?.get(key)?.plot ?: ""
         }
+        updateTitleLogo()
         epTv.text = ep
         epTv.visibility = if (ep.isEmpty()) View.GONE else View.VISIBLE
         plotTv.text = plot

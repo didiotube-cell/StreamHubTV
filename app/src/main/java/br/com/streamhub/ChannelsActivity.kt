@@ -1055,6 +1055,8 @@ class ChannelsActivity : Activity() {
                     when (code) {
                         KeyEvent.KEYCODE_DPAD_LEFT -> { focusCategoryRow(); true }
                         KeyEvent.KEYCODE_DPAD_RIGHT -> { watchBtn.root.requestFocus(); true }
+                        // no último canal ▼ para: o foco não sai da grade (nem cai em outra categoria)
+                        KeyEvent.KEYCODE_DPAD_DOWN -> vh.adapterPosition >= channels.size - 1
                         else -> false
                     }
                 } else false
