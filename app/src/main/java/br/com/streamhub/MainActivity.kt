@@ -1404,7 +1404,7 @@ class MainActivity : Activity(), PageHost {
                     Session.catalog = net
                     if (first == null) showHome()
                     else if (old != null && (old.live.size != net.live.size || old.movies.size != net.movies.size ||
-                            old.series.size != net.series.size) && homeShown && tab != 4 && tab != 5) render()
+                            old.series.size != net.series.size) && homeShown && tab != 4 && tab != 5 && !userNavigated()) render()
                 }
             }
         } catch (e: Exception) {
@@ -1557,6 +1557,9 @@ class MainActivity : Activity(), PageHost {
         }, delay)
     }
 
+    /** O usuário já mexeu no controle nesta tela (ou desceu para as filas): redesenhar sozinho faria a página voltar ao começo. */
+    private fun userNavigated(): Boolean = lastHorizKeyAt != 0L || lastVertKeyAt != 0L || lastAligned > 0
+
     /** Na Início o quadro grande passa pelas novidades da lista (capa do TMDB + logo do nome), uma a cada ~8 s. */
     private fun startHeroRotation() {
         heroRotRun?.let { Net.ui.removeCallbacks(it) }
@@ -1605,9 +1608,7 @@ class MainActivity : Activity(), PageHost {
         val inf = Session.info ?: return
         Loader.ensureExtra(inf, itm, Loader.HERO) {
             pageAd?.rebindHero(c)
-            startHeroPreview(itm)
         }
-        startHeroPreview(itm)
     }
 
     private fun startHeroPreview(itm: Item) {
@@ -1899,7 +1900,7 @@ class MainActivity : Activity(), PageHost {
                 trendSeries = sr
                 // a Início só se redesenha sozinha se o usuário ainda não mexeu no controle (senão o foco dele se perderia)
                 if (homeShown && tab == 0 && (mv.isNotEmpty() || sr.isNotEmpty()) &&
-                    lastHorizKeyAt == 0L && lastVertKeyAt == 0L) render(true)
+                    !userNavigated()) render(true)
             }
         }
     }
