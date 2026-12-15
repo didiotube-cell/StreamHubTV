@@ -1538,7 +1538,8 @@ class MainActivity : Activity(), PageHost {
         val hero = built.first
         val rows = built.second
         if (rows.isEmpty() && hero == null) {
-            ct.addView(msg("Nada por aqui. Confira se a lista tem esse tipo de conteúdo."))
+            ct.addView(msg(if (tab == 4) "Sua Minha lista ainda está vazia.\nAdicione filmes, séries e canais pela tela do título e eles aparecem aqui, organizados."
+                else "Nada por aqui. Confira se a lista tem esse tipo de conteúdo."))
             return
         }
         val navH = Ui.dp(this, 52f)
@@ -1947,24 +1948,35 @@ class MainActivity : Activity(), PageHost {
             0 -> {
                 val cont = continueCards()
                 if (cont.isNotEmpty()) rows.add(Row("Continuar assistindo", cont, false))
-                if (trendFor === cat) {
-                    if (trendMovies.isNotEmpty()) rows.add(Row("Filmes em alta", trendMovies, false))
-                    if (trendSeries.isNotEmpty()) rows.add(Row("Séries em alta", trendSeries, false))
+                // cada título aparece em UMA fila só da Início: o que já saiu numa fila de cima não repete nas de baixo
+                val shown = HashSet<String>()
+                fun keyOf(c: Card): String = cardItem(c)?.key ?: c.title
+                fun uniq(r: Row, min: Int): Row? {
+                    val l = r.cards.filter { keyOf(it) !in shown }
+                    if (l.size < min) return null
+                    for (c in l) shown.add(keyOf(c))
+                    return Row(r.title, l, r.wide, r.ranked)
                 }
                 heroCards = recent.filter { it.kind != K_LIVE }.take(8).map { card(it) }
                 heroIdx = 0
                 if (recent.isNotEmpty()) {
                     hero = heroCards.firstOrNull() ?: card(recent[0])
-                    // Top 10 = as 10 mais novas; "Adicionados recentemente" = as seguintes (sem repetir as do Top 10)
-                    val top = recent.take(10)
-                    val topKeys = top.map { it.key }.toHashSet()
-                    val older = recent.filter { it.key !in topKeys }
-                    if (older.isNotEmpty()) rows.add(Row("Adicionados recentemente", older.map { card(it) }, false))
-                    rows.add(Row("Top 10 em novidades", top.map { card(it) }, false, true))
+                    // Top 10 = as 10 mais novas; "Adicionados recentemente" (mais abaixo) = as seguintes
+                    uniq(Row("Top 10 em novidades", recent.take(10).map { card(it) }, false, true), 1)?.let { rows.add(it) }
                 }
-                becauseRow(cat, -1)?.let { rows.add(it) }
-                rows.addAll(categoryRows(cat, K_MOVIE, 4))
-                rows.addAll(categoryRows(cat, K_SERIES, 4))
+                if (trendFor === cat) {
+                    uniq(Row("Filmes em alta", trendMovies, false), 4)?.let { rows.add(it) }
+                    uniq(Row("Séries em alta", trendSeries, false), 4)?.let { rows.add(it) }
+                }
+                if (recent.isNotEmpty()) uniq(Row("Adicionados recentemente", recent.map { card(it) }, false), 4)?.let { rows.add(it) }
+                becauseRow(cat, -1)?.let { r -> uniq(r, 3)?.let { rows.add(it) } }
+                for (k in intArrayOf(K_MOVIE, K_SERIES)) {
+                    var n = 0
+                    for (r in categoryRows(cat, k, 14)) {
+                        if (n >= 4) break
+                        uniq(r, 4)?.let { rows.add(it); n++ }
+                    }
+                }
             }
             2, 3 -> {
                 val kind = if (tab == 2) K_MOVIE else K_SERIES
@@ -1976,11 +1988,18 @@ class MainActivity : Activity(), PageHost {
                 rows.addAll(categoryRows(cat, kind, 40))
             }
             else -> {
+                // MINHA LISTA, em ordem fixa e sem repetir título: 1) onde parei  2) progresso das séries  3) favoritos
                 val cont = continueCards()
                 if (cont.isNotEmpty()) rows.add(Row("Continuar assistindo", cont, false))
                 val pid = Session.info?.id ?: ""
                 val done = Store.seriesDoneKeys(this, pid)
-                // séries que você começou e ainda não terminou
+                val f = Store.favs(this)
+                val shown = HashSet<String>()
+                fun add(title: String, items: List<Item>, wide: Boolean = false) {
+                    val l = items.filter { shown.add(it.key) }
+                    if (l.isNotEmpty()) rows.add(Row(title + "  ·  " + l.size, l.map { card(it) }, wide))
+                }
+                // séries em andamento: começou e ainda não terminou (o mais recente primeiro)
                 val seenS = HashSet<String>()
                 val watching = ArrayList<Item>()
                 for (h in Store.history(this)) {
@@ -1988,16 +2007,13 @@ class MainActivity : Activity(), PageHost {
                     val sx = cat.byKey[h.series] ?: continue
                     if (sx.kind == K_SERIES && sx.key !in done && seenS.add(sx.key)) watching.add(sx)
                 }
-                if (watching.isNotEmpty()) rows.add(Row("Séries – ainda assistindo", watching.map { card(it) }, false))
+                add("Séries em andamento", watching)
                 // séries concluídas (com o selo verde "Série Completa Assistida" na capa)
-                val finished = cat.all(K_SERIES).filter { it.key in done }
-                if (finished.isNotEmpty()) rows.add(Row("Séries – já concluídas", finished.map { card(it) }, false))
-                val f = Store.favs(this)
-                val names = listOf("Canais na Minha lista", "Filmes na Minha lista", "Séries na Minha lista")
-                for (k in 0..2) {
-                    val l = cat.all(k).filter { it.key in f }
-                    if (l.isNotEmpty()) rows.add(Row(names[k], l.map { card(it) }, k == K_LIVE))
-                }
+                add("Séries concluídas", cat.all(K_SERIES).filter { it.key in done })
+                // favoritos, por tipo (o que já saiu acima não repete)
+                add("Filmes favoritos", cat.all(K_MOVIE).filter { it.key in f })
+                add("Séries favoritas", cat.all(K_SERIES).filter { it.key in f })
+                add("Canais favoritos", cat.all(K_LIVE).filter { it.key in f }, true)
             }
         }
         return Pair(hero, rows)

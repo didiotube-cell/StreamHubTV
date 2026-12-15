@@ -321,6 +321,11 @@ class PlayerActivity : Activity() {
     private var readySince = 0L                 // desde quando o canal está tocando sem parar
     private val triedKeys = HashSet<String>()   // fontes do mesmo canal já usadas
     private var sigBackup = false               // o aviso na tela é o de "sinal reserva"
+    private var lastPos = -1L                   // última posição vista (detecta imagem congelada com o player "pronto")
+    private var posSince = 0L
+    private var idleSince = 0L
+    private var endedSince = 0L
+    private var slowRun: Runnable? = null       // nova rodada de tentativas depois que tudo falhou
     private lateinit var sigTv: TextView        // aviso discreto no canto (não é pop-up de erro)
     private val hideSig = Runnable { if (this::sigTv.isInitialized) sigTv.visibility = View.GONE }
 
@@ -355,6 +360,7 @@ class PlayerActivity : Activity() {
                     val now = SystemClock.uptimeMillis()
                     if (readySince == 0L) readySince = now else if (now - readySince > 10_000L) liveTries = 0
                 } else readySince = 0L
+                if (kind == K_LIVE) liveStallCheck(p)
             }
             ui.postDelayed(this, 500)
         }
@@ -870,7 +876,7 @@ class PlayerActivity : Activity() {
                     idx = 0
                     showSignal("Reconectando sinal… $liveTries/$LIVE_RETRIES")
                     retryRun?.let { ui.removeCallbacks(it) }
-                    val r = Runnable { if (player === p) startCand(p, C.TIME_UNSET) }
+                    val r = Runnable { retryRun = null; if (player === p) startCand(p, C.TIME_UNSET) }
                     retryRun = r
                     ui.postDelayed(r, 1200)
                 } else if (kind == K_LIVE && switchToBackup(p)) {
@@ -878,10 +884,11 @@ class PlayerActivity : Activity() {
                 } else if (smartSwitch(true)) {
                     // 1080p com erro de mídia/decodificador: já está trocando o modo de reprodução (aviso na tela)
                 } else {
-                    hideSignal(0)
-                    err.text = if (kind == K_LIVE) "Sem sinal neste canal.\nNenhum link reserva disponível."
-                        else "Não foi possível reproduzir.\n" + (error.message ?: "")
-                    err.visibility = View.VISIBLE
+                    if (kind == K_LIVE) liveGiveUp(p)
+                    else {
+                        err.text = "Não foi possível reproduzir.\n" + (error.message ?: "")
+                        err.visibility = View.VISIBLE
+                    }
                 }
             }
 
@@ -908,6 +915,8 @@ class PlayerActivity : Activity() {
                     smartNotice = false
                     ui.removeCallbacks(hideNotice)
                     retries = 0
+                    slowRun?.let { ui.removeCallbacks(it) }
+                    slowRun = null
                     if (this@PlayerActivity::sigTv.isInitialized && sigTv.visibility == View.VISIBLE) hideSignal(if (sigBackup) 4000 else 1200)
                 }
                 if (state == Player.STATE_ENDED && kind != K_LIVE) {
@@ -1019,6 +1028,52 @@ class PlayerActivity : Activity() {
         if (delayMs <= 0) hideSig.run() else ui.postDelayed(hideSig, delayMs)
     }
 
+    /**
+     * Outras formas de o canal "parar" sem dar erro: imagem congelada com o player pronto (posição não anda),
+     * transmissão que terminou (STATE_ENDED) e player parado em IDLE sem nenhuma tentativa em andamento.
+     */
+    private fun liveStallCheck(p: ExoPlayer) {
+        val now = SystemClock.uptimeMillis()
+        val st = p.playbackState
+        // 1) pronto e "tocando", mas a posição não anda
+        if (st == Player.STATE_READY && p.playWhenReady) {
+            val pos = p.currentPosition
+            if (pos != lastPos) { lastPos = pos; posSince = now }
+            else if (now - posSince > 8000L) { posSince = now; liveRecover(p) }
+        } else { lastPos = -1L; posSince = now }
+        // 2) a transmissão acabou (lista/servidor encerrou o fluxo)
+        if (st == Player.STATE_ENDED) {
+            if (endedSince == 0L) endedSince = now
+            else if (now - endedSince > 1500L) { endedSince = 0L; liveRecover(p) }
+        } else endedSince = 0L
+        // 3) parado em IDLE, querendo tocar, e ninguém tentando de novo
+        if (st == Player.STATE_IDLE && p.playWhenReady && retryRun == null && slowRun == null && smartRun == null) {
+            if (idleSince == 0L) idleSince = now
+            else if (now - idleSince > 5000L) { idleSince = 0L; liveRecover(p) }
+        } else idleSince = 0L
+    }
+
+    /** Tudo falhou: em vez de deixar o canal parado, avisa no canto e começa uma nova rodada (link principal e reservas) em 15 s, sem parar. */
+    private fun liveGiveUp(p: ExoPlayer) {
+        showSignal("Sem sinal — tentando de novo em 15 s…")
+        slowRun?.let { ui.removeCallbacks(it) }
+        val r = Runnable {
+            slowRun = null
+            if (player === p && kind == K_LIVE) {
+                liveTries = 0
+                triedKeys.clear()
+                Session.catalog?.byKey?.get(key)?.let { url = it.url }   // volta ao link principal
+                buildCands()
+                prevState = Player.STATE_IDLE
+                lastSeekAt = SystemClock.uptimeMillis()
+                showSignal("Reconectando sinal…")
+                startCand(p, C.TIME_UNSET)
+            }
+        }
+        slowRun = r
+        ui.postDelayed(r, 15_000L)
+    }
+
     /** Canal preso carregando: reconecta o mesmo link até [LIVE_RETRIES] vezes; esgotado, vai para o link reserva. */
     private fun liveRecover(p: ExoPlayer) {
         if (liveTries < LIVE_RETRIES) {
@@ -1028,9 +1083,7 @@ class PlayerActivity : Activity() {
             prevState = Player.STATE_IDLE
             startCand(p, C.TIME_UNSET)   // mesmo stream; prepare() + play() sem fechar a tela
         } else if (!switchToBackup(p)) {
-            hideSignal(0)
-            err.text = "Sem sinal neste canal.\nNenhum link reserva disponível."
-            err.visibility = View.VISIBLE
+            liveGiveUp(p)
         }
     }
 
@@ -1194,6 +1247,8 @@ class PlayerActivity : Activity() {
         ui.removeCallbacks(fillRun)
         ui.removeCallbacks(hideNotice)
         ui.removeCallbacks(hideSig)
+        slowRun?.let { ui.removeCallbacks(it) }
+        slowRun = null
         smartRun?.let { ui.removeCallbacks(it) }
         smartRun = null
         retryRun?.let { ui.removeCallbacks(it) }
@@ -1579,6 +1634,8 @@ class PlayerActivity : Activity() {
         liveTries = 0
         triedKeys.clear()
         sigBackup = false
+        slowRun?.let { ui.removeCallbacks(it) }
+        slowRun = null
         hideSignal(0)
         player?.let { startCand(it, C.TIME_UNSET) }
         Session.info?.id?.let { Store.setLastLive(this, it, key, grp) }
