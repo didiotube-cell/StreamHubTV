@@ -8,6 +8,10 @@ o usuário abre, adiciona a própria lista e assiste. O app **não traz canais n
 - **M3U/M3U8**: por link ou arquivo do aparelho.
 - Várias listas salvas; trocar, renomear, remover e atualizar em Configurações.
 
+## Versão 7.0 (arte do nome do TMDB e borda do retângulo)
+- **Arte do nome do TMDB** no **mural do Início** e na tela **Escolha um perfil**: o nome do filme/série aparece com o logotipo estilizado que o TMDB tem para o título (o mesmo da tela do título e do player). Quando o TMDB não tem arte para o título, fica o nome em texto na fonte Source Sans (a letra do TMDB).
+- **Borda do retângulo nunca cortada**: o alinhamento da fila selecionada agora é medido em coordenadas reais da tela (posição do mural x posição da capa). Depois que a rolagem e o zoom do foco assentam, o app confere se a borda de cima ficou por baixo do mural: se ficou, rola o que faltar e, se não der, apara o mural logo acima da borda.
+
 ## Versão 6.9 (acabamento do início e do perfil)
 - **Fonte do TMDB nos nomes**: o título do mural do Início (ex.: "Uma História de Derry") e o nome na tela "Escolha um perfil" usam a **Source Sans Bold**, a família de letras do TMDB (embutida em `assets/fonts`, licença OFL).
 - **Retângulo da capa selecionada** não fica mais cortado: a fila selecionada agora é alinhada pelo topo da **capa** (não pelo topo da fila com o título) e deixa uma folga abaixo do mural, então a borda branca de cima e o zoom de 4% aparecem inteiros.

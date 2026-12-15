@@ -597,6 +597,12 @@ class MainActivity : Activity(), PageHost {
         bgTitle.typeface = Ui.tmdbFont(this)   // nome na fonte do TMDB (Source Sans)
         bgTitle.gravity = Gravity.END
         bgTitle.maxLines = 2
+        val bgLogo = ImageView(this)   // arte do nome (TMDB) no lugar do texto
+        bgLogo.adjustViewBounds = true
+        bgLogo.scaleType = ImageView.ScaleType.FIT_END
+        bgLogo.maxWidth = Ui.dp(this, 380f)
+        bgLogo.maxHeight = Ui.dp(this, 110f)
+        bgLogo.visibility = View.GONE
         val bgMeta = Ui.text(this, "", 13f, false, 0xFFD0D0D0.toInt())
         val bgPlot = Ui.text(this, "", 13f, false, 0xFFBDBDBD.toInt())
         bgPlot.gravity = Gravity.END
@@ -606,6 +612,7 @@ class MainActivity : Activity(), PageHost {
         val bgCol = LinearLayout(this)
         bgCol.orientation = LinearLayout.VERTICAL
         bgCol.gravity = Gravity.END
+        bgCol.addView(bgLogo, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { gravity = Gravity.END })
         bgCol.addView(bgTitle, LinearLayout.LayoutParams(Ui.dp(this, 420f), Ui.WRAP))
         bgCol.addView(bgMeta)
         bgCol.addView(bgPlot, LinearLayout.LayoutParams(Ui.dp(this, 420f), Ui.WRAP).apply { topMargin = Ui.dp(this@MainActivity, 6f) })
@@ -766,8 +773,21 @@ class MainActivity : Activity(), PageHost {
                         if (tip != null) showInfo(tip)
                         else { showInfo(null); Tmdb.info(this, tk, h.kind, 1) { r -> if (av.isFocused) showInfo(r) } }
                         bgSub.text = "Continuar assistindo"
+                        // arte do nome do TMDB no lugar do texto (se o título não tiver arte, fica o texto)
+                        bgLogo.visibility = View.GONE
+                        bgTitle.visibility = View.VISIBLE
+                        Img.titleLogo(this, tk, h.kind) { u ->
+                            if (av.isFocused) bgLogo.load(u) {
+                                crossfade(true)
+                                listener(onSuccess = { _, _ ->
+                                    if (av.isFocused) { bgLogo.visibility = View.VISIBLE; bgTitle.visibility = View.GONE }
+                                })
+                            }
+                        }
                     } else {
                         bgImg.setImageDrawable(null)
+                        bgLogo.visibility = View.GONE
+                        bgTitle.visibility = View.VISIBLE
                         bgTitle.text = ""
                         bgMeta.text = ""
                         bgPlot.text = ""
@@ -1851,6 +1871,8 @@ class MainActivity : Activity(), PageHost {
         val rv = pageRv ?: return
         if (pos < 0 || pos == lastAligned) return
         lastAligned = pos
+        clearTries = 0
+        if (pos <= 0) pinnedHeroView?.clipBounds = null else scheduleClear(420)
         if (pos > 0) {
             preview.stop()
             heroTok++
@@ -1887,25 +1909,68 @@ class MainActivity : Activity(), PageHost {
 
     private var lastRowScrollAt = 0L
 
-    /** Onde termina o mural fixo (medido na tela; se não houver mural, usa a conta antiga). */
-    private fun heroBottomPx(): Int = pinnedHeroView?.takeIf { it.height > 0 }?.bottom ?: (pinGap + (pageRv?.paddingTop ?: 0))
+    /** Onde termina o mural fixo, em coordenadas da lista (medido na tela; sem mural usa a conta antiga). */
+    private fun heroBottomPx(): Int {
+        val hero = pinnedHeroView
+        val rv = pageRv
+        if (hero == null || rv == null || hero.height <= 0) return pinGap + (rv?.paddingTop ?: 0)
+        val h = IntArray(2); hero.getLocationOnScreen(h)
+        val r = IntArray(2); rv.getLocationOnScreen(r)
+        return h[1] + hero.height - r[1]
+    }
 
     /**
-     * Quanto rolar para o TOPO DA CAPA (não o da fila) da fila [row] ficar logo abaixo do mural, com folga [CoverSize.HERO_CLEAR].
-     * Antes a conta usava o topo da fila inteira (título incluído): o retângulo aberto, com a borda branca e o zoom de 4%,
-     * ficava com a borda de cima por baixo do mural e parecia cortado.
+     * Quanto rolar para o TOPO DA CAPA da fila [row] ficar logo abaixo do mural, com folga [CoverSize.HERO_CLEAR].
+     * Tudo é medido em coordenadas reais da tela (posição do mural x posição da fila), sem depender de contas de padding.
      */
     private fun alignDy(rv: RecyclerView, row: View): Int {
         val vh = rv.getChildViewHolder(row) as? PageAdapter.RowVH
-        if (vh == null || pinnedHeroView == null) return row.top - rv.paddingTop - pinGap
+        val hero = pinnedHeroView
+        if (vh == null || hero == null || hero.height <= 0) return row.top - rv.paddingTop - pinGap
         val cardTop = vh.list.top + vh.list.paddingTop + Ui.dp(this, 4f)   // 4dp = margem da capa dentro da fila
         rowCardOffset = cardTop
-        return row.top + cardTop - (heroBottomPx() - rv.top + Ui.dp(this, CoverSize.HERO_CLEAR))
+        val r = IntArray(2); row.getLocationOnScreen(r)
+        val h = IntArray(2); hero.getLocationOnScreen(h)
+        return r[1] + cardTop - (h[1] + hero.height + Ui.dp(this, CoverSize.HERO_CLEAR))
+    }
+
+    private var clearTries = 0
+    private val clearRun = Runnable { keepClearOfHero() }
+    private fun scheduleClear(ms: Long) {
+        Net.ui.removeCallbacks(clearRun)
+        Net.ui.postDelayed(clearRun, ms)
+    }
+
+    /**
+     * Conferência final (depois da rolagem e do zoom do foco): se o topo do retângulo da capa em foco ainda ficou por baixo do mural,
+     * rola a página o que faltar; se não der para rolar, apara o mural logo acima da borda da capa. Assim a borda de cima nunca é cortada.
+     */
+    private fun keepClearOfHero() {
+        val rv = pageRv ?: return
+        val hero = pinnedHeroView ?: return
+        if (hero.height <= 0) return
+        val f = currentFocus
+        if (lastAligned <= 0 || f == null || rv.findContainingItemView(f) == null) { hero.clipBounds = null; return }
+        if (rv.scrollState != RecyclerView.SCROLL_STATE_IDLE) { scheduleClear(160); return }
+        val fl = IntArray(2); f.getLocationOnScreen(fl)
+        val hl = IntArray(2); hero.getLocationOnScreen(hl)
+        val heroBottom = hl[1] + hero.height
+        val deficit = heroBottom + Ui.dp(this, CoverSize.HERO_CLEAR) - fl[1]
+        if (deficit > Ui.dp(this, 2f) && clearTries < 2) {
+            clearTries++
+            rv.smoothScrollBy(0, -deficit, FocusFx.EASE, 220)
+            scheduleClear(330)
+            return
+        }
+        clearTries = 0
+        val over = heroBottom - fl[1]
+        hero.clipBounds = if (over > 0 && over <= Ui.dp(this, 48f)) android.graphics.Rect(0, 0, hero.width, hero.height - over - Ui.dp(this, 1f)) else null
     }
 
     override fun onCardFocused(c: Card) {
         // os dados extras do cartão são buscados pelo próprio cartão; aqui o destaque fixo passa a mostrar a capa em foco
         val ad = pageAd ?: return
+        if (ad.pinnedHero) scheduleClear(460)   // com o zoom do foco assentado, confere se a borda de cima não ficou sob o mural
         if (!ad.hasHero || !ad.pinnedHero || tab == 5) return
         heroFollowRun?.let { Net.ui.removeCallbacks(it) }
         val r = Runnable {

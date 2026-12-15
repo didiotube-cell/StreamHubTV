@@ -961,6 +961,7 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
     val infoBtn: TextView
     private var lastUrl = ""
     var card: Card? = null
+    private var logoOwner: Card? = null   // cartão cuja arte do nome está na tela (evita piscar texto->arte ao religar o mesmo cartão)
 
     init {
         val dm = c.resources.displayMetrics
@@ -993,8 +994,8 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
         col.addView(title)
         logoIv.adjustViewBounds = true
         logoIv.scaleType = ImageView.ScaleType.FIT_START
-        logoIv.maxWidth = Ui.dp(c, 340f)
-        logoIv.maxHeight = Ui.dp(c, 110f)
+        logoIv.maxWidth = Ui.dp(c, 380f)
+        logoIv.maxHeight = Ui.dp(c, 120f)
         logoIv.visibility = View.GONE
         col.addView(logoIv, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { topMargin = Ui.dp(c, 4f); bottomMargin = Ui.dp(c, 6f) })
         meta.textSize = (14f * k).coerceAtLeast(12f)
@@ -1032,6 +1033,7 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
     }
 
     fun bind(hr: Card) {
+        val keepLogo = card === hr && logoOwner === hr && logoIv.visibility == View.VISIBLE
         card = hr
         title.maxLines = 2
         plot.maxLines = 2
@@ -1042,8 +1044,10 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
             else -> "SÉRIE"
         }
         title.text = Tmdb.clean(hr.title).first.ifEmpty { hr.title }
-        title.visibility = View.VISIBLE
-        logoIv.visibility = View.GONE   // no modelo o destaque mostra o nome em texto (a arte do nome fica nos cartões)
+        // o nome aparece com a ARTE DO NOME do TMDB (o logotipo estilizado do título); se o título não tiver arte, fica o texto (fonte do TMDB)
+        title.visibility = if (keepLogo) View.GONE else View.VISIBLE
+        if (!keepLogo) { logoIv.visibility = View.GONE; logoOwner = null }
+        loadLogo(hr)
         meta.text = cardMeta(hr).replace("  ·  ", "  •  ")
         plot.text = itm?.plot ?: ""
         plot.visibility = if (plot.text.isEmpty()) View.GONE else View.VISIBLE
@@ -1060,6 +1064,24 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
             lastUrl = ""
             img.setImageDrawable(null)
             Tmdb.basic(context, cardTitle(hr), cardKind(hr), 1) { r -> if (card === hr) showHero(hr, r) }
+        }
+    }
+
+    /** Busca a arte do nome no TMDB e, quando ela chega, troca o texto do título por ela. */
+    private fun loadLogo(hr: Card) {
+        if (hr.kind == K_LIVE) return
+        Img.titleLogo(context, cardTitle(hr), cardKind(hr)) { u ->
+            if (card !== hr) return@titleLogo
+            logoIv.load(u) {
+                crossfade(false)
+                listener(onSuccess = { _, _ ->
+                    if (card === hr) {
+                        logoOwner = hr
+                        logoIv.visibility = View.VISIBLE
+                        title.visibility = View.GONE
+                    }
+                })
+            }
         }
     }
 
