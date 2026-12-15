@@ -69,6 +69,7 @@ object CoverSize {
     const val BIG_H = 145f
     const val EXP_W = 326f
     const val LIST_V_PAD = 16f      // 2 x margem da capa (4) + 2 x padding vertical da fila (4)
+    const val HERO_FRAC = 0.55f      // altura do destaque (mural) em relação à tela; ele fica fixo em cima
     const val PAGE_ROW_MIN = 300f   // título + fila + info (altura fixa): usado na folga de baixo da página
 
     fun rowH(c: Context, wide: Boolean): Int = Ui.dp(c, (if (wide) WIDE_H else NORMAL_H) + LIST_V_PAD)
@@ -952,6 +953,7 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
     private val title = Ui.text(c, "", 44f, true, Color.WHITE)
     private val logoIv = ImageView(c)   // arte do nome (TMDB) no lugar do texto
     private val meta = TextView(c)
+    private val cert = Ui.text(c, "", 12f, true, Color.WHITE)   // classificação indicativa (12+, 16+...) dentro de uma caixinha
     private val plot = Ui.text(c, "", 15f, false, 0xFFEDEDED.toInt())
     private val badge = Ui.text(c, "★  Achamos que você vai gostar!", 12f, true, Color.WHITE)
     val playBtn: TextView
@@ -973,7 +975,10 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
 
         val col = LinearLayout(c)
         col.orientation = LinearLayout.VERTICAL
-        col.setPadding(Ui.dp(c, 40f), 0, 0, Ui.dp(c, 26f))
+        col.setPadding(Ui.dp(c, 40f), 0, 0, Ui.dp(c, 22f))
+        val k = ((dm.heightPixels / dm.density) / 640f).coerceIn(0.74f, 1f)
+        title.textSize = 44f * k
+        plot.textSize = (15f * k).coerceAtLeast(12f)
         tag.letterSpacing = 0.18f
         col.addView(tag)
         title.maxLines = 2
@@ -988,10 +993,18 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
         logoIv.maxHeight = Ui.dp(c, 110f)
         logoIv.visibility = View.GONE
         col.addView(logoIv, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { topMargin = Ui.dp(c, 4f); bottomMargin = Ui.dp(c, 6f) })
-        meta.textSize = 14f
+        meta.textSize = (14f * k).coerceAtLeast(12f)
         meta.setTextColor(0xFFBDBDBD.toInt())
-        meta.setPadding(0, 0, 0, Ui.dp(c, 8f))
-        col.addView(meta)
+        cert.background = Ui.rect(c, 0x00000000, 4f, 0x99FFFFFF.toInt())
+        cert.setPadding(Ui.dp(c, 6f), Ui.dp(c, 1f), Ui.dp(c, 6f), Ui.dp(c, 1f))
+        cert.visibility = View.GONE
+        val metaRow = LinearLayout(c)
+        metaRow.orientation = LinearLayout.HORIZONTAL
+        metaRow.gravity = Gravity.CENTER_VERTICAL
+        metaRow.setPadding(0, 0, 0, Ui.dp(c, 8f))
+        metaRow.addView(meta)
+        metaRow.addView(cert, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { leftMargin = Ui.dp(c, 10f) })
+        col.addView(metaRow)
         plot.maxLines = 2
         col.addView(plot)
         val btns = LinearLayout(c)
@@ -1003,12 +1016,22 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
         btns.addView(infoBtn, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { leftMargin = Ui.dp(c, 12f) })
         col.addView(btns)
         addView(col, FrameLayout.LayoutParams((dm.widthPixels * 0.52f).toInt(), Ui.WRAP, Gravity.BOTTOM or Gravity.START))
-
+        // o texto (FILME/SÉRIE, título...) nunca sobe até a logo/menu do topo: se faltar espaço, a sinopse e o título encolhem
+        val navPx = Ui.dp(c, 62f)
+        col.addOnLayoutChangeListener { v, _, top, _, _, _, _, _, _ ->
+            if (top < navPx && v.height > 0) {
+                if (plot.maxLines > 1) post { plot.maxLines = 1 }
+                else if (title.maxLines > 1) post { title.maxLines = 1 }
+                else if (plot.visibility == View.VISIBLE) post { plot.visibility = View.GONE }
+            }
+        }
     }
 
     fun bind(hr: Card) {
         card = hr
-        val itm = hr.data as? Item
+        title.maxLines = 2
+        plot.maxLines = 2
+        val itm = cardItem(hr)
         tag.text = when (hr.kind) {
             K_LIVE -> "CANAL AO VIVO"
             K_MOVIE -> "FILME"
@@ -1020,7 +1043,12 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
         meta.text = cardMeta(hr).replace("  ·  ", "  •  ")
         plot.text = itm?.plot ?: ""
         plot.visibility = if (plot.text.isEmpty()) View.GONE else View.VISIBLE
+        cert.visibility = View.GONE
         if (hr.kind == K_LIVE) { showHero(hr, null); return }
+        // nome, ano, duração, gêneros, classificação e sinopse em português vindos do TMDB (trocam os da lista quando chegam)
+        val ti = Tmdb.peekInfo(context, cardTitle(hr), cardKind(hr))
+        if (ti != null) applyInfo(ti)
+        else Tmdb.info(context, cardTitle(hr), cardKind(hr), 1) { r -> if (card === hr) applyInfo(r) }
         val tb = Tmdb.peekBasic(context, cardTitle(hr), cardKind(hr))
         if (tb != null) showHero(hr, tb)
         else {
@@ -1029,6 +1057,15 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
             img.setImageDrawable(null)
             Tmdb.basic(context, cardTitle(hr), cardKind(hr), 1) { r -> if (card === hr) showHero(hr, r) }
         }
+    }
+
+    /** Mostra os dados do TMDB (o que o TMDB não tiver, fica como veio da lista). */
+    private fun applyInfo(t: TmdbInfo) {
+        if (t.title.isNotEmpty()) title.text = t.title
+        val m = t.meta()
+        if (m.isNotEmpty()) meta.text = m
+        if (t.cert.isNotEmpty()) { cert.text = t.cert; cert.visibility = View.VISIBLE } else cert.visibility = View.GONE
+        if (t.plot.isNotEmpty()) { plot.text = t.plot; plot.visibility = View.VISIBLE }
     }
 
     /** Imagens possíveis do destaque, da melhor para a pior (se uma falhar ao baixar, tenta a próxima: nunca fica escuro). */
@@ -1084,7 +1121,8 @@ class PageAdapter(
     private var hero: Card?,
     private val rows: List<Row>,
     private val host: PageHost,
-    private val navH: Int
+    private val navH: Int,
+    private val pinned: HeroCard? = null   // destaque FIXO em cima da tela (fora da rolagem): a página só reserva o espaço dele
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     class RowVH(
@@ -1106,6 +1144,7 @@ class PageAdapter(
     private var lastRow: RowVH? = null
     var heroVH: HeroVH? = null
     val hasHero: Boolean get() = hero != null
+    val pinnedHero: Boolean get() = pinned != null
     private val off: Int get() = if (hero != null) 1 else 0
 
     override fun getItemViewType(position: Int) = if (hero != null && position == 0) 0 else 1
@@ -1122,8 +1161,9 @@ class PageAdapter(
         val dm = c.resources.displayMetrics
         if (viewType == 0) {
             val box = FrameLayout(c)
-            val hh = (dm.heightPixels * 0.56f).toInt() - navH   // altura total do destaque = 56% da tela (inclui a parte atrás do menu)
+            val hh = (dm.heightPixels * CoverSize.HERO_FRAC).toInt() - navH   // altura total do destaque (inclui a parte atrás do menu)
             box.layoutParams = RecyclerView.LayoutParams(Ui.MATCH, hh + Ui.dp(c, 6f))
+            if (pinned != null) return HeroVH(box, pinned)   // o destaque de verdade fica fixo por cima; aqui só o espaço dele
             box.clipChildren = false
             val hc = HeroCard(c, host)
             box.addView(hc, FrameLayout.LayoutParams(Ui.MATCH, hh + navH).apply { topMargin = -navH })
@@ -1173,6 +1213,7 @@ class PageAdapter(
         info.addView(plot, LinearLayout.LayoutParams((dm.widthPixels * 0.62f).toInt(), Ui.WRAP))
         // sempre ocupa a mesma altura (1 linha + 3 linhas): só o alpha muda, então nenhuma fila encolhe/estica ao descer ou subir
         info.alpha = 0f
+        if (pinned != null) info.visibility = View.GONE   // com o destaque fixo, a sinopse aparece nele (não embaixo da fila)
         root.addView(info)
         return RowVH(root, title, list, info, meta, plot)
     }
@@ -1181,7 +1222,7 @@ class PageAdapter(
         val hr = hero
         if (h is HeroVH && hr != null) {
             heroVH = h
-            h.hero.bind(hr)
+            if (pinned == null || h.hero.card !== hr) h.hero.bind(hr)
         } else if (h is RowVH) {
             val r = rows[position - off]
             val isCont = r.title == "Continuar assistindo"

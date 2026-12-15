@@ -13,6 +13,12 @@ class TmdbArt(val backdrop: String, val anyBackdrop: String, val logo: String)
 /** Capa (poster) e banner padrão do título no TMDB, vindos da própria busca (caminhos que começam com "/"; "" = não tem). */
 class TmdbBasic(val id: Int, val poster: String, val backdrop: String)
 
+/** Dados do título no TMDB em português: nome, sinopse, ano, duração (ou temporadas), gêneros e classificação indicativa. */
+class TmdbInfo(val title: String, val plot: String, val year: String, val runtime: String, val genres: String, val cert: String) {
+    /** "2009  •  2h 33min  •  Aventura / Fantasia" */
+    fun meta(): String = listOf(year, runtime, genres).filter { it.isNotEmpty() }.joinToString("  •  ")
+}
+
 /** Em alta na semana: cada posição é um título, com os nomes que ele tem (pt-BR e original), do mais popular para o menos. */
 class Trending(val movies: List<List<String>>, val series: List<List<String>>)
 
@@ -242,6 +248,119 @@ object Tmdb {
         val poster = str(o, "poster_path")
         val back = str(o, "backdrop_path")
         return if (poster.isEmpty() && back.isEmpty()) noBasic else TmdbBasic(id, poster, back)
+    }
+
+    // ---------- informações em português (nome, sinopse, ano, duração, gêneros, classificação) ----------
+    private const val INFO_PREFS = "tmdb_info1"
+    private val infoMem = HashMap<String, TmdbInfo>()
+    private val infoWaiting = HashMap<String, ArrayList<(TmdbInfo) -> Unit>>()
+    private val noInfo = TmdbInfo("", "", "", "", "", "")
+
+    private fun parseInfo(sv: String): TmdbInfo? = try {
+        val o = JSONObject(sv)
+        val neg = o.optLong("neg", 0L)
+        if (neg > 0L) { if (System.currentTimeMillis() - neg < NEG_TTL) noInfo else null }
+        else TmdbInfo(o.optString("t"), o.optString("p"), o.optString("y"), o.optString("r"), o.optString("g"), o.optString("c"))
+    } catch (e: Exception) { null }
+
+    /** Só olha o que já está guardado (memória/disco), sem rede. null = ainda não sabemos; vazio = o TMDB não tem. */
+    fun peekInfo(ctx: Context, title: String, kind: Int): TmdbInfo? {
+        if (TMDB_API_KEY.isEmpty() || kind == K_LIVE) return noInfo
+        val key = keyOf(title, kind)
+        if (key.isEmpty()) return noInfo
+        synchronized(infoMem) {
+            infoMem[key]?.let { return it }
+            val sv = ctx.applicationContext.getSharedPreferences(INFO_PREFS, Context.MODE_PRIVATE).getString(key, null) ?: return null
+            val t = parseInfo(sv) ?: return null
+            infoMem[key] = t
+            return t
+        }
+    }
+
+    private fun storeInfo(app: Context, key: String, t: TmdbInfo) {
+        synchronized(infoMem) {
+            infoMem[key] = t
+            val o = JSONObject()
+            if (t === noInfo) o.put("neg", System.currentTimeMillis())
+            else { o.put("t", t.title); o.put("p", t.plot); o.put("y", t.year); o.put("r", t.runtime); o.put("g", t.genres); o.put("c", t.cert) }
+            app.getSharedPreferences(INFO_PREFS, Context.MODE_PRIVATE).edit().putString(key, o.toString()).apply()
+        }
+    }
+
+    /** Devolve na thread da interface os dados do título no TMDB (pt-BR). Se a rede falhar devolve vazio, sem guardar. [prio] 1 = tela agora, 0 = pré-carga. */
+    fun info(ctx: Context, title: String, kind: Int, prio: Int, cb: (TmdbInfo) -> Unit) {
+        val got = peekInfo(ctx, title, kind)
+        if (got != null) { Net.ui.post { cb(got) }; return }
+        val key = keyOf(title, kind)
+        val app = ctx.applicationContext
+        synchronized(infoMem) {
+            val w = infoWaiting[key]
+            if (w != null) { w.add(cb); return }
+            infoWaiting[key] = arrayListOf(cb)
+        }
+        val (name, year) = clean(title)
+        Net.tmdb.execute(TmdbJob(prio) {
+            var res: TmdbInfo? = peekInfo(app, title, kind)
+            if (res == null) {
+                res = try {
+                    val b = peekBasic(app, title, kind) ?: fetchBasic(name, year, kind == K_SERIES).also { storeBasic(app, key, it) }
+                    if (b.id == 0) noInfo else fetchInfo(b.id, kind == K_SERIES)
+                } catch (e: Exception) { null }
+                if (res != null) storeInfo(app, key, res)
+            }
+            val cbs: List<(TmdbInfo) -> Unit>
+            synchronized(infoMem) { cbs = infoWaiting.remove(key) ?: arrayListOf() }
+            val out = res ?: noInfo
+            Net.ui.post { for (c in cbs) c(out) }
+        })
+    }
+
+    private fun certText(c: String, br: Boolean): String {
+        val s = c.trim()
+        if (s.isEmpty()) return ""
+        if (!br) return s
+        return if (s.equals("L", true)) "Livre" else if (s.all { it.isDigit() }) "$s+" else s
+    }
+
+    private fun fetchInfo(id: Int, tv: Boolean): TmdbInfo {
+        val kind = if (tv) "tv" else "movie"
+        val extra = if (tv) "content_ratings" else "release_dates"
+        val o = JSONObject(Net.getQuick("https://api.themoviedb.org/3/" + kind + "/" + id + "?api_key=" + TMDB_API_KEY + "&language=pt-BR&append_to_response=" + extra))
+        val name = str(o, if (tv) "name" else "title")
+        val plot = str(o, "overview")
+        val date = str(o, if (tv) "first_air_date" else "release_date")
+        val year = if (date.length >= 4) date.substring(0, 4) else ""
+        val run = if (tv) {
+            val n = o.optInt("number_of_seasons", 0)
+            if (n > 0) n.toString() + (if (n == 1) " temporada" else " temporadas") else ""
+        } else {
+            val m = o.optInt("runtime", 0)
+            if (m <= 0) "" else if (m < 60) m.toString() + "min" else if (m % 60 == 0) (m / 60).toString() + "h" else (m / 60).toString() + "h " + (m % 60) + "min"
+        }
+        val gl = ArrayList<String>()
+        val ga = o.optJSONArray("genres")
+        if (ga != null) for (i in 0 until minOf(3, ga.length())) { val gn = str(ga.getJSONObject(i), "name"); if (gn.isNotEmpty()) gl.add(gn) }
+        // classificação indicativa: Brasil primeiro, depois EUA
+        var cert = ""
+        val rs = o.optJSONObject(extra)?.optJSONArray("results")
+        if (rs != null) for (cc in arrayOf("BR", "US")) {
+            for (i in 0 until rs.length()) {
+                val r = rs.getJSONObject(i)
+                if (r.optString("iso_3166_1") != cc) continue
+                if (tv) cert = certText(str(r, "rating"), cc == "BR")
+                else {
+                    val arr = r.optJSONArray("release_dates") ?: continue
+                    for (j in 0 until arr.length()) {
+                        val c = str(arr.getJSONObject(j), "certification")
+                        if (c.isNotEmpty()) { cert = certText(c, cc == "BR"); break }
+                    }
+                }
+                if (cert.isNotEmpty()) break
+            }
+            if (cert.isNotEmpty()) break
+        }
+        if (name.isEmpty() && plot.isEmpty() && year.isEmpty() && run.isEmpty() && gl.isEmpty() && cert.isEmpty()) return noInfo
+        return TmdbInfo(name, plot, year, run, gl.joinToString(" / "), cert)
     }
 
     // ---------- arte (banner sem texto + logo) ----------

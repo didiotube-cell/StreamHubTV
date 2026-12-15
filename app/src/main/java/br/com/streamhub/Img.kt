@@ -55,6 +55,7 @@ object Img {
             if (cd.kind == K_LIVE) continue
             val t = cardTitle(cd)
             val k = cardKind(cd)
+            Tmdb.info(app, t, k, 0) { }   // já deixa nome, ano, duração, gêneros e sinopse prontos para o destaque
             Tmdb.basic(app, t, k, 0) { b ->
                 val u = if (b.poster.isNotEmpty()) tmdbCard(b.poster) else if (cd.poster.isNotEmpty()) card(cd.poster) else ""
                 if (u.isNotEmpty()) app.imageLoader.enqueue(ImageRequest.Builder(app).data(u).size(w, h).allowRgb565(true).build())
@@ -90,6 +91,7 @@ object Img {
                 app.imageLoader.enqueue(ImageRequest.Builder(app).data(info.photo).size(160, 160).build())
             val h = hist.firstOrNull { it.key.startsWith(info.id + "|") } ?: continue
             val tk = h.title.substringBefore(" – ")
+            Tmdb.info(app, tk, h.kind, 0) { }
             Tmdb.basic(app, tk, h.kind, 0) { b ->
                 val u = when {
                     b.backdrop.isNotEmpty() -> tmdbBack(b.backdrop, "w1280")

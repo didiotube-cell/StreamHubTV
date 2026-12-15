@@ -50,6 +50,8 @@ class MainActivity : Activity(), PageHost {
     private var heroCards: List<Card> = emptyList()   // destaques que se alternam na Início (novidades da lista)
     private var heroIdx = 0
     private var heroRotRun: Runnable? = null
+    private var heroFollowRun: Runnable? = null   // atualiza o destaque com a capa em foco
+    private var pinGap = 0                        // altura do destaque fixo: as filas rolam para logo abaixo dele
     private var lastAligned = -1
     private val REQ_FILE = 77
     private val REQ_PHOTO = 78
@@ -589,13 +591,22 @@ class MainActivity : Activity(), PageHost {
         val btm = View(this)
         btm.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x00000000, 0xDD000000.toInt()))
         frame.addView(btm, FrameLayout.LayoutParams(Ui.MATCH, (dm.heightPixels * 0.4f).toInt(), Gravity.BOTTOM))
-        val bgTitle = Ui.text(this, "", 28f, true, Color.WHITE)
-        val bgSub = Ui.text(this, "", 14f, false, 0xFFD0D0D0.toInt())
+        val bgTitle = Ui.text(this, "", 30f, true, Color.WHITE)
+        bgTitle.gravity = Gravity.END
+        bgTitle.maxLines = 2
+        val bgMeta = Ui.text(this, "", 13f, false, 0xFFD0D0D0.toInt())
+        val bgPlot = Ui.text(this, "", 13f, false, 0xFFBDBDBD.toInt())
+        bgPlot.gravity = Gravity.END
+        bgPlot.maxLines = 3
+        bgPlot.ellipsize = android.text.TextUtils.TruncateAt.END
+        val bgSub = Ui.text(this, "", 13f, true, Color.WHITE)
         val bgCol = LinearLayout(this)
         bgCol.orientation = LinearLayout.VERTICAL
         bgCol.gravity = Gravity.END
-        bgCol.addView(bgTitle)
-        bgCol.addView(bgSub)
+        bgCol.addView(bgTitle, LinearLayout.LayoutParams(Ui.dp(this, 420f), Ui.WRAP))
+        bgCol.addView(bgMeta)
+        bgCol.addView(bgPlot, LinearLayout.LayoutParams(Ui.dp(this, 420f), Ui.WRAP).apply { topMargin = Ui.dp(this@MainActivity, 6f) })
+        bgCol.addView(bgSub, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { topMargin = Ui.dp(this@MainActivity, 8f) })
         frame.addView(bgCol, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.BOTTOM or Gravity.END).apply {
             setMargins(0, 0, Ui.dp(this@MainActivity, 36f), Ui.dp(this@MainActivity, 32f))
         })
@@ -742,11 +753,21 @@ class MainActivity : Activity(), PageHost {
                             bgImg.setImageDrawable(null)
                             Tmdb.basic(this, tk, h.kind, 1) { r -> if (av.isFocused) showBg(r) }
                         }
-                        bgTitle.text = h.title.substringBefore(" – ")
+                        // dados do TMDB em português (nome, ano, duração, gêneros, classificação e sinopse)
+                        fun showInfo(t: TmdbInfo?) {
+                            bgTitle.text = (t?.title ?: "").ifEmpty { tk }
+                            bgMeta.text = if (t == null) "" else t.meta() + (if (t.cert.isNotEmpty()) "  •  " + t.cert else "")
+                            bgPlot.text = t?.plot ?: ""
+                        }
+                        val tip = Tmdb.peekInfo(this, tk, h.kind)
+                        if (tip != null) showInfo(tip)
+                        else { showInfo(null); Tmdb.info(this, tk, h.kind, 1) { r -> if (av.isFocused) showInfo(r) } }
                         bgSub.text = "Continuar assistindo"
                     } else {
                         bgImg.setImageDrawable(null)
                         bgTitle.text = ""
+                        bgMeta.text = ""
+                        bgPlot.text = ""
                         bgSub.text = ""
                     }
                 } else {
@@ -1525,6 +1546,8 @@ class MainActivity : Activity(), PageHost {
         heroPrevRun?.let { Net.ui.removeCallbacks(it) }
         heroRotRun?.let { Net.ui.removeCallbacks(it) }
         heroRotRun = null
+        heroFollowRun?.let { Net.ui.removeCallbacks(it) }
+        heroFollowRun = null
         ct.removeAllViews()
         pageRv = null
         pageAd = null
@@ -1551,14 +1574,30 @@ class MainActivity : Activity(), PageHost {
         rv.clipToPadding = false
         // folga embaixo: até a última categoria sobe para a mesma linha do retângulo parado (como as outras)
         val rowMin = Ui.dp(this, CoverSize.PAGE_ROW_MIN)
-        rv.setPadding(0, navH, 0, maxOf(Ui.dp(this, 60f), resources.displayMetrics.heightPixels - navH - rowMin))
+        val scrH = resources.displayMetrics.heightPixels
+        val heroTotal = (scrH * CoverSize.HERO_FRAC).toInt()
+        // destaque (mural) FIXO no alto, por cima das filas: fica sempre visível enquanto você passa de capa em capa
+        var pinned: HeroCard? = null
+        if (hero != null) {
+            val hc = HeroCard(this, this)
+            val oldPlay = hc.playBtn.onFocusChangeListener
+            hc.playBtn.setOnFocusChangeListener { v, g -> oldPlay?.onFocusChange(v, g); if (g) onRowFocus(0) }
+            val oldInfo = hc.infoBtn.onFocusChangeListener
+            hc.infoBtn.setOnFocusChangeListener { v, g -> oldInfo?.onFocusChange(v, g); if (g) onRowFocus(0) }
+            pinned = hc
+        }
+        pinGap = if (pinned != null) heroTotal - navH + Ui.dp(this, 6f) else 0
+        rv.setPadding(0, navH, 0,
+            if (pinned != null) maxOf(Ui.dp(this, 60f), scrH - heroTotal - Ui.dp(this, 6f) - Ui.dp(this, 240f))
+            else maxOf(Ui.dp(this, 60f), scrH - navH - rowMin))
         rv.itemAnimator = null
         rv.setItemViewCacheSize(3)
-        val ad = PageAdapter(hero, rows, this, navH)
+        val ad = PageAdapter(hero, rows, this, navH, pinned)
         rv.adapter = ad
         pageRv = rv
         pageAd = ad
         ct.addView(rv, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        pinned?.let { ct.addView(it, FrameLayout.LayoutParams(Ui.MATCH, heroTotal)) }   // por cima: as filas rolam por baixo dele
         // só as capas que aparecem agora (8 por linha nas 3 primeiras); o resto vai chegando depois, sem engasgar a rede
         for ((ri, r) in rows.withIndex()) if (!r.wide) {
             val first = r.cards.take(10)
@@ -1818,7 +1857,7 @@ class MainActivity : Activity(), PageHost {
         // pedido só recalcula a partir de onde a página está agora (sem salto nem pisca).
         val target = rv.findViewHolderForAdapterPosition(pos)?.itemView
         if (target != null) {
-            val dy = target.top - rv.paddingTop
+            val dy = target.top - rv.paddingTop - (if (pos > 0) pinGap else 0)
             // tecla segurada (pedidos em sequência): movimento mais curto; toque único: um pouco mais longo e suave
             val nowMs = SystemClock.uptimeMillis()
             val held = nowMs - lastRowScrollAt < 320
@@ -1827,7 +1866,10 @@ class MainActivity : Activity(), PageHost {
             return
         }
         // ainda não montada (salto grande): usa o rolador suave padrão até ela
+        val gap = if (pos > 0) pinGap else 0
         val sc = object : LinearSmoothScroller(this) {
+            override fun calculateDtToFit(viewStart: Int, viewEnd: Int, boxStart: Int, boxEnd: Int, snapPreference: Int): Int =
+                super.calculateDtToFit(viewStart, viewEnd, boxStart + gap, boxEnd, snapPreference)
             override fun getVerticalSnapPreference(): Int = SNAP_TO_START
             override fun calculateSpeedPerPixel(displayMetrics: DisplayMetrics): Float = 28f / displayMetrics.densityDpi
         }
@@ -1838,7 +1880,20 @@ class MainActivity : Activity(), PageHost {
     private var lastRowScrollAt = 0L
 
     override fun onCardFocused(c: Card) {
-        // os dados extras (banner, sinopse, trailer) são buscados pelo próprio cartão ao ser selecionado
+        // os dados extras do cartão são buscados pelo próprio cartão; aqui o destaque fixo passa a mostrar a capa em foco
+        val ad = pageAd ?: return
+        if (!ad.hasHero || !ad.pinnedHero || tab == 5) return
+        heroFollowRun?.let { Net.ui.removeCallbacks(it) }
+        val r = Runnable {
+            if (!homeShown || pageAd !== ad || lastAligned <= 0) return@Runnable
+            ad.rebindHero(c)
+            val itm = cardItem(c)
+            val inf = Session.info
+            if (itm != null && inf != null && itm.kind != K_LIVE)
+                Loader.ensureExtra(inf, itm, Loader.HERO) { if (ad.heroVH?.hero?.card === c) ad.rebindHero(c) }
+        }
+        heroFollowRun = r
+        Net.ui.postDelayed(r, 260)   // com a tecla segurada só a capa onde parou atualiza o destaque
     }
 
     // ---------- filas ----------
