@@ -51,6 +51,8 @@ class MainActivity : Activity(), PageHost {
     private var heroIdx = 0
     private var heroRotRun: Runnable? = null
     private var heroFollowRun: Runnable? = null   // atualiza o destaque com a capa em foco
+    private var pinnedHeroView: HeroCard? = null    // o mural fixo em cima (para alinhar o retângulo logo abaixo dele)
+    private var rowCardOffset = 0                    // distância do topo da fila ao topo da capa (título + espaços), medida na tela
     private var pinGap = 0                        // altura do destaque fixo: as filas rolam para logo abaixo dele
     private var lastAligned = -1
     private val REQ_FILE = 77
@@ -591,7 +593,8 @@ class MainActivity : Activity(), PageHost {
         val btm = View(this)
         btm.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x00000000, 0xDD000000.toInt()))
         frame.addView(btm, FrameLayout.LayoutParams(Ui.MATCH, (dm.heightPixels * 0.4f).toInt(), Gravity.BOTTOM))
-        val bgTitle = Ui.text(this, "", 30f, true, Color.WHITE)
+        val bgTitle = Ui.text(this, "", 32f, true, Color.WHITE)
+        bgTitle.typeface = Ui.tmdbFont(this)   // nome na fonte do TMDB (Source Sans)
         bgTitle.gravity = Gravity.END
         bgTitle.maxLines = 2
         val bgMeta = Ui.text(this, "", 13f, false, 0xFFD0D0D0.toInt())
@@ -1586,9 +1589,10 @@ class MainActivity : Activity(), PageHost {
             hc.infoBtn.setOnFocusChangeListener { v, g -> oldInfo?.onFocusChange(v, g); if (g) onRowFocus(0) }
             pinned = hc
         }
+        pinnedHeroView = pinned
         pinGap = if (pinned != null) heroTotal - navH + Ui.dp(this, 6f) else 0
         rv.setPadding(0, navH, 0,
-            if (pinned != null) maxOf(Ui.dp(this, 60f), scrH - heroTotal - Ui.dp(this, 6f) - Ui.dp(this, 240f))
+            if (pinned != null) maxOf(Ui.dp(this, 60f), scrH - heroTotal - Ui.dp(this, 190f))   // a fila selecionada sobe até a capa ficar logo abaixo do mural: a última também alcança
             else maxOf(Ui.dp(this, 60f), scrH - navH - rowMin))
         rv.itemAnimator = null
         rv.setItemViewCacheSize(3)
@@ -1857,7 +1861,7 @@ class MainActivity : Activity(), PageHost {
         // pedido só recalcula a partir de onde a página está agora (sem salto nem pisca).
         val target = rv.findViewHolderForAdapterPosition(pos)?.itemView
         if (target != null) {
-            val dy = target.top - rv.paddingTop - (if (pos > 0) pinGap else 0)
+            val dy = if (pos > 0) alignDy(rv, target) else target.top - rv.paddingTop
             // tecla segurada (pedidos em sequência): movimento mais curto; toque único: um pouco mais longo e suave
             val nowMs = SystemClock.uptimeMillis()
             val held = nowMs - lastRowScrollAt < 320
@@ -1866,7 +1870,11 @@ class MainActivity : Activity(), PageHost {
             return
         }
         // ainda não montada (salto grande): usa o rolador suave padrão até ela
-        val gap = if (pos > 0) pinGap else 0
+        val gap = when {
+            pos <= 0 -> 0
+            pinnedHeroView == null -> pinGap
+            else -> heroBottomPx() + Ui.dp(this, CoverSize.HERO_CLEAR) - (if (rowCardOffset > 0) rowCardOffset else Ui.dp(this, 42f)) - rv.paddingTop
+        }
         val sc = object : LinearSmoothScroller(this) {
             override fun calculateDtToFit(viewStart: Int, viewEnd: Int, boxStart: Int, boxEnd: Int, snapPreference: Int): Int =
                 super.calculateDtToFit(viewStart, viewEnd, boxStart + gap, boxEnd, snapPreference)
@@ -1878,6 +1886,22 @@ class MainActivity : Activity(), PageHost {
     }
 
     private var lastRowScrollAt = 0L
+
+    /** Onde termina o mural fixo (medido na tela; se não houver mural, usa a conta antiga). */
+    private fun heroBottomPx(): Int = pinnedHeroView?.takeIf { it.height > 0 }?.bottom ?: (pinGap + (pageRv?.paddingTop ?: 0))
+
+    /**
+     * Quanto rolar para o TOPO DA CAPA (não o da fila) da fila [row] ficar logo abaixo do mural, com folga [CoverSize.HERO_CLEAR].
+     * Antes a conta usava o topo da fila inteira (título incluído): o retângulo aberto, com a borda branca e o zoom de 4%,
+     * ficava com a borda de cima por baixo do mural e parecia cortado.
+     */
+    private fun alignDy(rv: RecyclerView, row: View): Int {
+        val vh = rv.getChildViewHolder(row) as? PageAdapter.RowVH
+        if (vh == null || pinnedHeroView == null) return row.top - rv.paddingTop - pinGap
+        val cardTop = vh.list.top + vh.list.paddingTop + Ui.dp(this, 4f)   // 4dp = margem da capa dentro da fila
+        rowCardOffset = cardTop
+        return row.top + cardTop - (heroBottomPx() - rv.top + Ui.dp(this, CoverSize.HERO_CLEAR))
+    }
 
     override fun onCardFocused(c: Card) {
         // os dados extras do cartão são buscados pelo próprio cartão; aqui o destaque fixo passa a mostrar a capa em foco

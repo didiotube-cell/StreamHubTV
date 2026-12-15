@@ -28,6 +28,20 @@ object Ui {
     const val ACC = 0xFFE31B23.toInt()
     const val DIM = 0xFFA0A0B0.toInt()
     const val CARD = 0xFF222226.toInt()
+
+    private var tmdbTf: Typeface? = null
+
+    /** Fonte do TMDB (Source Sans, Bold) usada nos nomes de filmes e séries. Se não carregar, cai na sans-serif padrão. */
+    fun tmdbFont(c: Context): Typeface {
+        tmdbTf?.let { return it }
+        val t = try {
+            Typeface.createFromAsset(c.applicationContext.assets, "fonts/SourceSans3-Bold.ttf")
+        } catch (e: Exception) {
+            Typeface.create("sans-serif", Typeface.BOLD)
+        }
+        tmdbTf = t
+        return t
+    }
     const val LEFT = 76f   // largura da barra lateral (dp)
 
     const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT

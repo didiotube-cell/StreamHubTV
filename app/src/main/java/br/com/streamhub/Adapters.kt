@@ -70,6 +70,7 @@ object CoverSize {
     const val EXP_W = 326f
     const val LIST_V_PAD = 16f      // 2 x margem da capa (4) + 2 x padding vertical da fila (4)
     const val HERO_FRAC = 0.55f      // altura do destaque (mural) em relação à tela; ele fica fixo em cima
+    const val HERO_CLEAR = 12f       // folga (dp) entre o fim do mural e o topo do retângulo selecionado (a borda branca + o zoom de 4% não ficam por baixo do mural)
     const val PAGE_ROW_MIN = 300f   // título + fila + info (altura fixa): usado na folga de baixo da página
 
     fun rowH(c: Context, wide: Boolean): Int = Ui.dp(c, (if (wide) WIDE_H else NORMAL_H) + LIST_V_PAD)
@@ -965,7 +966,10 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
         val dm = c.resources.displayMetrics
         setBackgroundColor(0xFF101015.toInt())   // destaque de ponta a ponta (sem cantos arredondados), como no modelo
         img.scaleType = ImageView.ScaleType.CENTER_CROP
-        addView(img, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        // O banner do TMDB é 16:9. Antes ele era centralizado numa faixa bem mais larga que alta (cortava ~45% da altura, inclusive
+        // cabeças e rostos). Agora a imagem ocupa o quadro 16:9 inteiro, ancorada no TOPO do mural: aparece sem zoom extra e o que
+        // sobra fica embaixo, onde o mural já escurece para as filas.
+        addView(img, FrameLayout.LayoutParams(Ui.MATCH, (dm.widthPixels * 9f / 16f).toInt(), Gravity.TOP))
         val left = View(c)
         left.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xF2000000.toInt(), 0x99000000.toInt(), 0x00000000))
         addView(left, FrameLayout.LayoutParams((dm.widthPixels * 0.68f).toInt(), Ui.MATCH, Gravity.START))
@@ -977,13 +981,13 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
         col.orientation = LinearLayout.VERTICAL
         col.setPadding(Ui.dp(c, 40f), 0, 0, Ui.dp(c, 22f))
         val k = ((dm.heightPixels / dm.density) / 640f).coerceIn(0.74f, 1f)
-        title.textSize = 44f * k
+        title.textSize = 47f * k   // a Source Sans é um pouco menor que a fonte padrão: +7% para manter o mesmo peso visual
         plot.textSize = (15f * k).coerceAtLeast(12f)
         tag.letterSpacing = 0.18f
         col.addView(tag)
         title.maxLines = 2
-        title.typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
-        title.setLineSpacing(0f, 0.98f)
+        title.typeface = Ui.tmdbFont(c)   // nome na fonte do TMDB (Source Sans)
+        title.setLineSpacing(0f, 1.0f)
         title.setPadding(0, Ui.dp(c, 4f), 0, Ui.dp(c, 4f))
         title.setShadowLayer(8f, 0f, 2f, Color.BLACK)
         col.addView(title)
@@ -1110,7 +1114,7 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
         val dm = resources.displayMetrics
         val root = urls[0]
         img.load(urls[i]) {
-            size(dm.widthPixels, (dm.heightPixels * 0.58f).toInt()); crossfade(true); allowRgb565(false)
+            size(dm.widthPixels, (dm.widthPixels * 9f / 16f).toInt()); crossfade(true); allowRgb565(false)
             listener(onError = { _, _ -> if (lastUrl == root && i + 1 < urls.size) tryHero(urls, i + 1) })
         }
     }
