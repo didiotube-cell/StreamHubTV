@@ -47,7 +47,7 @@ private val EASE = PathInterpolator(0.2f, 0f, 0f, 1f)
 object FocusFx {
     const val SCALE = 1.04f
     /** Zoom do cartão enquanto o trailer toca. 1f = sem zoom (o vídeo do WebView pode ficar preto em cartão com zoom em algumas TVs). Para manter o zoom, ponha igual a SCALE. */
-    const val TRAILER_SCALE = 1f
+    const val TRAILER_SCALE = SCALE   // mesmo tamanho com ou sem trailer (antes encolhia um pouco quando o trailer começava)
     const val SCALE_MS = 240L
     const val BORDER_DP = 3f
     val BORDER_COLOR: Int = 0xFFFFFFFF.toInt()

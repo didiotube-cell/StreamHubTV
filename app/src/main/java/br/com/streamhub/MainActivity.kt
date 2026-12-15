@@ -115,7 +115,11 @@ class MainActivity : Activity(), PageHost {
 
     private var profilesShown = false
 
+    private var loadAnim: android.animation.ValueAnimator? = null
+
     private fun setScreen(v: View) {
+        loadAnim?.cancel()
+        loadAnim = null
         profilesShown = false
         root.removeAllViews()
         root.addView(v, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
@@ -309,12 +313,40 @@ class MainActivity : Activity(), PageHost {
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
         col.gravity = Gravity.CENTER
-        col.addView(ProgressBar(this))
-        val t = Ui.text(this, s, 16f, false, Ui.DIM)
+        // logo Dnet TV pulsando (respira e brilha) enquanto a lista carrega
+        val logo = ImageView(this)
+        logo.setImageResource(R.drawable.logo_nav)
+        logo.adjustViewBounds = true
+        logo.scaleType = ImageView.ScaleType.FIT_CENTER
+        col.addView(logo, LinearLayout.LayoutParams(Ui.dp(this, 300f), Ui.WRAP))
+        // barrinha de brilho que vai e volta por baixo da logo
+        val track = FrameLayout(this)
+        track.background = Ui.rect(this, 0x22FFFFFF, 3f)
+        val glow = View(this)
+        glow.background = Ui.rect(this, 0xFFD9A441.toInt(), 3f)
+        val trackW = Ui.dp(this, 180f)
+        val glowW = Ui.dp(this, 56f)
+        track.addView(glow, FrameLayout.LayoutParams(glowW, Ui.MATCH))
+        col.addView(track, LinearLayout.LayoutParams(trackW, Ui.dp(this, 4f)).apply { topMargin = Ui.dp(this@MainActivity, 18f) })
+        val t = Ui.text(this, s, 15f, false, Ui.DIM)
         t.gravity = Gravity.CENTER
         t.setPadding(0, Ui.dp(this, 14f), 0, 0)
         col.addView(t)
         setScreen(col)
+        val an = android.animation.ValueAnimator.ofFloat(0f, 1f)
+        an.duration = 1100
+        an.repeatCount = android.animation.ValueAnimator.INFINITE
+        an.repeatMode = android.animation.ValueAnimator.REVERSE
+        an.interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+        an.addUpdateListener {
+            val f = it.animatedValue as Float
+            logo.scaleX = 0.94f + 0.08f * f
+            logo.scaleY = 0.94f + 0.08f * f
+            logo.alpha = 0.55f + 0.45f * f
+            glow.translationX = (trackW - glowW) * f
+        }
+        loadAnim = an
+        an.start()
     }
 
     private fun showError(info: ListInfo, msg: String) {
@@ -1922,9 +1954,13 @@ class MainActivity : Activity(), PageHost {
                 heroCards = recent.filter { it.kind != K_LIVE }.take(8).map { card(it) }
                 heroIdx = 0
                 if (recent.isNotEmpty()) {
-                    rows.add(Row("Adicionados recentemente", recent.map { card(it) }, false))
                     hero = heroCards.firstOrNull() ?: card(recent[0])
-                    rows.add(Row("Top 10 em novidades", recent.take(10).map { card(it) }, false, true))
+                    // Top 10 = as 10 mais novas; "Adicionados recentemente" = as seguintes (sem repetir as do Top 10)
+                    val top = recent.take(10)
+                    val topKeys = top.map { it.key }.toHashSet()
+                    val older = recent.filter { it.key !in topKeys }
+                    if (older.isNotEmpty()) rows.add(Row("Adicionados recentemente", older.map { card(it) }, false))
+                    rows.add(Row("Top 10 em novidades", top.map { card(it) }, false, true))
                 }
                 becauseRow(cat, -1)?.let { rows.add(it) }
                 rows.addAll(categoryRows(cat, K_MOVIE, 4))
@@ -1942,6 +1978,20 @@ class MainActivity : Activity(), PageHost {
             else -> {
                 val cont = continueCards()
                 if (cont.isNotEmpty()) rows.add(Row("Continuar assistindo", cont, false))
+                val pid = Session.info?.id ?: ""
+                val done = Store.seriesDoneKeys(this, pid)
+                // séries que você começou e ainda não terminou
+                val seenS = HashSet<String>()
+                val watching = ArrayList<Item>()
+                for (h in Store.history(this)) {
+                    if (!h.key.startsWith("$pid|") || h.series.isEmpty()) continue
+                    val sx = cat.byKey[h.series] ?: continue
+                    if (sx.kind == K_SERIES && sx.key !in done && seenS.add(sx.key)) watching.add(sx)
+                }
+                if (watching.isNotEmpty()) rows.add(Row("Séries – ainda assistindo", watching.map { card(it) }, false))
+                // séries concluídas (com o selo verde "Série Completa Assistida" na capa)
+                val finished = cat.all(K_SERIES).filter { it.key in done }
+                if (finished.isNotEmpty()) rows.add(Row("Séries – já concluídas", finished.map { card(it) }, false))
                 val f = Store.favs(this)
                 val names = listOf("Canais na Minha lista", "Filmes na Minha lista", "Séries na Minha lista")
                 for (k in 0..2) {

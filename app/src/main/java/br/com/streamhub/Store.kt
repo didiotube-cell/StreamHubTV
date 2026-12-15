@@ -152,6 +152,10 @@ object Store {
     fun seriesDone(c: Context, profile: String, key: String): Boolean =
         p(c).getStringSet("series_done_$profile", null)?.contains(key) == true
 
+    /** Todas as séries concluídas deste perfil. */
+    fun seriesDoneKeys(c: Context, profile: String): Set<String> =
+        HashSet<String>(p(c).getStringSet("series_done_$profile", emptySet()) ?: emptySet())
+
     fun setSeriesDone(c: Context, profile: String, key: String, on: Boolean) {
         val s = HashSet<String>(p(c).getStringSet("series_done_$profile", emptySet()) ?: emptySet())
         if (on) s.add(key) else s.remove(key)
