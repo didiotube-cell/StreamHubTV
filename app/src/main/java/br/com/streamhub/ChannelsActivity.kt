@@ -447,7 +447,8 @@ class ChannelsActivity : Activity() {
         watchBtn = actionBtn(R.drawable.si_play, "ASSISTIR EM TELA CHEIA", true)
         favBtn = actionBtn(R.drawable.cl_star, "Favorito", false)
         guideBtn = actionBtn(R.drawable.si_list, "Guia de Programação", false)
-        watchBtn.root.setOnClickListener { channels.getOrNull(focusedIdx)?.let { openChannel(it) } }
+        // o botão abre o canal que está TOCANDO na prévia (mesmo player, sem recarregar); sem prévia, o canal selecionado
+        watchBtn.root.setOnClickListener { (previewItem ?: channels.getOrNull(focusedIdx))?.let { openChannel(it) } }
         favBtn.root.setOnClickListener { toggleFav() }
         guideBtn.root.setOnClickListener { showGuide() }
         btns.addView(watchBtn.root)

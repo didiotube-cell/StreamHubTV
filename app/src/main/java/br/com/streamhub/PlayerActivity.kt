@@ -106,11 +106,116 @@ class TextRowAdapter(
     }
 }
 
+/** Lista de canais do menu do player: número, ícone do canal, nome e "NO AR" no canal que está tocando. */
+class ChannelPanelAdapter(private val onClick: (Int) -> Unit) : RecyclerView.Adapter<ChannelPanelAdapter.VH>() {
+
+    class VH(
+        val root: LinearLayout, val num: TextView, val logo: ImageView,
+        val initial: TextView, val name: TextView, val sub: TextView
+    ) : RecyclerView.ViewHolder(root)
+
+    private var items: List<Item> = emptyList()
+    private var playingKey = ""
+
+    fun setItems(list: List<Item>, playing: String) {
+        items = list
+        playingKey = playing
+        notifyDataSetChanged()
+    }
+
+    override fun getItemCount() = items.size
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+        val c = parent.context
+        val root = LinearLayout(c)
+        root.orientation = LinearLayout.HORIZONTAL
+        root.gravity = Gravity.CENTER_VERTICAL
+        root.setPadding(Ui.dp(c, 10f), Ui.dp(c, 7f), Ui.dp(c, 12f), Ui.dp(c, 7f))
+        root.layoutParams = RecyclerView.LayoutParams(Ui.MATCH, Ui.WRAP).apply { setMargins(0, Ui.dp(c, 3f), 0, Ui.dp(c, 3f)) }
+        root.isFocusable = true
+        root.isClickable = true
+        val num = Ui.text(c, "", 13f, true, 0xFF8E93A0.toInt())
+        num.gravity = Gravity.CENTER
+        root.addView(num, LinearLayout.LayoutParams(Ui.dp(c, 38f), Ui.WRAP))
+        // ícone do canal numa plaquinha clara (as logos são feitas para fundo claro/escuro variados)
+        val box = FrameLayout(c)
+        box.background = ProfileUi.shape(c, 0xFF262A33.toInt(), 10f)
+        val logo = ImageView(c)
+        logo.scaleType = ImageView.ScaleType.FIT_CENTER
+        logo.setPadding(Ui.dp(c, 5f), Ui.dp(c, 4f), Ui.dp(c, 5f), Ui.dp(c, 4f))
+        box.addView(logo, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        val initial = Ui.text(c, "", 18f, true, 0xFF9AA0AE.toInt())
+        initial.gravity = Gravity.CENTER
+        box.addView(initial, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        root.addView(box, LinearLayout.LayoutParams(Ui.dp(c, 64f), Ui.dp(c, 44f)))
+        val col = LinearLayout(c)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(Ui.dp(c, 12f), 0, 0, 0)
+        val name = Ui.text(c, "", 16f, true, Color.WHITE)
+        name.maxLines = 1
+        name.ellipsize = android.text.TextUtils.TruncateAt.END
+        val sub = Ui.text(c, "", 11f, true, 0xFFFF5A5F.toInt())
+        sub.visibility = View.GONE
+        col.addView(name)
+        col.addView(sub)
+        root.addView(col, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
+        val vh = VH(root, num, logo, initial, name, sub)
+        root.setOnFocusChangeListener { _, f ->
+            val playing = items.getOrNull(vh.adapterPosition)?.key == playingKey
+            paint(vh, f, playing)
+        }
+        return vh
+    }
+
+    private fun paint(h: VH, focused: Boolean, playing: Boolean) {
+        val c = h.root.context
+        h.root.background = if (focused) ProfileUi.shape(c, 0xFFFFFFFF.toInt(), 14f)
+            else ProfileUi.shape(c, if (playing) 0x30FFD54F else 0x14FFFFFF, 14f)
+        h.name.setTextColor(if (focused) 0xFF111111.toInt() else if (playing) 0xFFFFE08A.toInt() else Color.WHITE)
+        h.num.setTextColor(if (focused) 0xFF55596A.toInt() else 0xFF8E93A0.toInt())
+        h.sub.setTextColor(if (focused) 0xFFD32F2F.toInt() else 0xFFFF5A5F.toInt())
+    }
+
+    override fun onBindViewHolder(h: VH, i: Int) {
+        val c = h.root.context
+        val x = items[i]
+        val n = Session.liveNumber(x.key)
+        h.num.text = if (n > 0) n.toString() else ""
+        h.name.text = x.title
+        val playing = x.key == playingKey
+        h.sub.visibility = if (playing) View.VISIBLE else View.GONE
+        h.sub.text = "●  NO AR AGORA"
+        paint(h, h.root.isFocused, playing)
+        h.initial.text = x.title.trim().take(1).uppercase()
+        if (x.poster.isNotEmpty()) {
+            h.logo.visibility = View.VISIBLE
+            h.logo.load(x.poster) {
+                size(Ui.dp(c, 64f), Ui.dp(c, 44f))
+                crossfade(false)
+                listener(onSuccess = { _, _ -> if (h.adapterPosition == i) h.initial.visibility = View.GONE },
+                    onError = { _, _ -> if (h.adapterPosition == i) h.initial.visibility = View.VISIBLE })
+            }
+            h.initial.visibility = View.VISIBLE
+        } else {
+            h.logo.setImageDrawable(null)
+            h.initial.visibility = View.VISIBLE
+        }
+        h.root.setOnClickListener { onClick(i) }
+    }
+
+    override fun onViewRecycled(h: VH) {
+        h.logo.setImageDrawable(null)
+        super.onViewRecycled(h)
+    }
+}
+
 class PlayerActivity : Activity() {
 
     companion object {
         private const val SMART_MAX = 3                 // trocas automáticas por episódio
         private const val SMART_COOLDOWN_MS = 18_000L   // tempo mínimo entre duas trocas
+        private const val LIVE_STALL_MS = 7_000L        // canal ao vivo preso carregando por mais que isso = reconecta
+        private const val LIVE_RETRIES = 3              // reconexões por link antes de ir para o link reserva
 
         fun start(c: Context, key: String, title: String, poster: String, url: String, kind: Int, grp: String = "", fromCh: Boolean = false) {
             c.startActivity(Intent(c, PlayerActivity::class.java)
@@ -174,7 +279,7 @@ class PlayerActivity : Activity() {
     private var nextSaved = 0L                    // onde o usuário parou no próximo episódio (0 = nunca começou)
     private var autoChain = 0                     // episódios seguidos que passaram sozinhos, sem o usuário apertar nada
     private lateinit var catAd: TextRowAdapter
-    private lateinit var chAd: TextRowAdapter
+    private lateinit var chAd: ChannelPanelAdapter
 
     private var key = ""
     private var title = ""
@@ -211,6 +316,14 @@ class PlayerActivity : Activity() {
     private var bufSince = 0L
     private var fillRun: Runnable = Runnable { }
 
+    // ---------- canal ao vivo: reconexão silenciosa e link reserva ----------
+    private var liveTries = 0                   // reconexões já feitas no link atual
+    private var readySince = 0L                 // desde quando o canal está tocando sem parar
+    private val triedKeys = HashSet<String>()   // fontes do mesmo canal já usadas
+    private var sigBackup = false               // o aviso na tela é o de "sinal reserva"
+    private lateinit var sigTv: TextView        // aviso discreto no canto (não é pop-up de erro)
+    private val hideSig = Runnable { if (this::sigTv.isInitialized) sigTv.visibility = View.GONE }
+
     // ---------- troca inteligente quando o 1080p trava repetidamente ----------
     private var smartCount = 0                  // trocas automáticas já feitas neste episódio
     private var smartStage = 0                  // 0 normal · 1 buffer equilibrado + outro decodificador · 2 + limite de 720p
@@ -235,8 +348,13 @@ class PlayerActivity : Activity() {
                 if (kind == K_LIVE && p.playbackState == Player.STATE_BUFFERING) {
                     val now = SystemClock.uptimeMillis()
                     if (bufSince == 0L) bufSince = now
-                    else if (now - bufSince > 12000) { bufSince = 0L; idx = 0; startCand(p, C.TIME_UNSET) }
+                    else if (now - bufSince > LIVE_STALL_MS && p.playWhenReady) { bufSince = 0L; liveRecover(p) }
                 } else bufSince = 0L
+                // tocando sem parar há 10 s: o canal está estável, zera a contagem de reconexões
+                if (kind == K_LIVE && p.playbackState == Player.STATE_READY && p.playWhenReady) {
+                    val now = SystemClock.uptimeMillis()
+                    if (readySince == 0L) readySince = now else if (now - readySince > 10_000L) liveTries = 0
+                } else readySince = 0L
             }
             ui.postDelayed(this, 500)
         }
@@ -537,10 +655,11 @@ class PlayerActivity : Activity() {
         // MENU DE CANAIS dentro do player (2x OK): vidro escuro, categorias | canais, tudo navegável pelo D-pad
         chanPanel = LinearLayout(this)
         chanPanel.orientation = LinearLayout.HORIZONTAL
-        chanPanel.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xF4151922.toInt(), 0xEC0A0C11.toInt())).apply {
+        chanPanel.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xF8141821.toInt(), 0xF00A0C11.toInt())).apply {
             cornerRadius = Ui.dp(this@PlayerActivity, 26f).toFloat()
-            setStroke(Ui.dp(this@PlayerActivity, 1f).coerceAtLeast(1), 0x33FFFFFF)
+            setStroke(Ui.dp(this@PlayerActivity, 1f).coerceAtLeast(1), 0x40FFFFFF)
         }
+        chanPanel.elevation = Ui.dp(this, 12f).toFloat()
         chanPanel.setPadding(Ui.dp(this, 16f), Ui.dp(this, 18f), Ui.dp(this, 16f), Ui.dp(this, 14f))
         catAd = TextRowAdapter(0, { "" }, { chList.getChildAt(0)?.requestFocus() }, { p ->
             if (p != panelGroup) {
@@ -550,7 +669,7 @@ class PlayerActivity : Activity() {
                 ui.postDelayed(fillRun, 250)
             }
         })
-        chAd = TextRowAdapter(0, { "" }, { i -> chooseChannel(i) }, null)
+        chAd = ChannelPanelAdapter { i -> chooseChannel(i) }
         catList = RecyclerView(this)
         catList.layoutManager = LinearLayoutManager(this)
         catList.adapter = catAd
@@ -559,21 +678,23 @@ class PlayerActivity : Activity() {
         chList = RecyclerView(this)
         chList.layoutManager = LinearLayoutManager(this)
         chList.adapter = chAd
+        chList.setHasFixedSize(true)
+        chList.setItemViewCacheSize(10)
         chList.itemAnimator = null
         chList.clipToPadding = false
         val catCol = LinearLayout(this)
         catCol.orientation = LinearLayout.VERTICAL
-        catCol.addView(Ui.text(this, "CATEGORIAS", 12f, true, 0xFFFFD60A.toInt()).apply { setPadding(Ui.dp(this@PlayerActivity, 8f), 0, 0, Ui.dp(this@PlayerActivity, 8f)) })
+        catCol.addView(Ui.text(this, "CATEGORIAS", 12f, true, 0xFF9AA0AE.toInt()).apply { letterSpacing = 0.12f; setPadding(Ui.dp(this@PlayerActivity, 8f), 0, 0, Ui.dp(this@PlayerActivity, 10f)) })
         catCol.addView(catList, LinearLayout.LayoutParams(Ui.MATCH, 0, 1f))
         val chCol = LinearLayout(this)
         chCol.orientation = LinearLayout.VERTICAL
-        chCol.addView(Ui.text(this, "CANAIS", 12f, true, 0xFFFFD60A.toInt()).apply { setPadding(Ui.dp(this@PlayerActivity, 8f), 0, 0, Ui.dp(this@PlayerActivity, 8f)) })
+        chCol.addView(Ui.text(this, "CANAIS", 12f, true, 0xFF9AA0AE.toInt()).apply { letterSpacing = 0.12f; setPadding(Ui.dp(this@PlayerActivity, 8f), 0, 0, Ui.dp(this@PlayerActivity, 10f)) })
         chCol.addView(chList, LinearLayout.LayoutParams(Ui.MATCH, 0, 1f))
         chCol.addView(Ui.text(this, "OK troca de canal      VOLTAR fecha", 12f, false, 0xFFA9ADB8.toInt()).apply { setPadding(Ui.dp(this@PlayerActivity, 8f), Ui.dp(this@PlayerActivity, 8f), 0, 0) })
         chanPanel.addView(catCol, LinearLayout.LayoutParams(Ui.dp(this, 190f), Ui.MATCH))
-        chanPanel.addView(chCol, LinearLayout.LayoutParams(Ui.dp(this, 310f), Ui.MATCH).apply { leftMargin = Ui.dp(this@PlayerActivity, 12f) })
+        chanPanel.addView(chCol, LinearLayout.LayoutParams(Ui.dp(this, 390f), Ui.MATCH).apply { leftMargin = Ui.dp(this@PlayerActivity, 12f) })
         chanPanel.visibility = View.GONE
-        root.addView(chanPanel, FrameLayout.LayoutParams(Ui.dp(this, 560f), Ui.MATCH, Gravity.START).apply {
+        root.addView(chanPanel, FrameLayout.LayoutParams(Ui.dp(this, 650f), Ui.MATCH, Gravity.START).apply {
             setMargins(Ui.dp(this@PlayerActivity, 16f), Ui.dp(this@PlayerActivity, 16f), 0, Ui.dp(this@PlayerActivity, 16f))
         })
 
@@ -589,6 +710,13 @@ class PlayerActivity : Activity() {
         err.setPadding(Ui.dp(this, 20f), Ui.dp(this, 14f), Ui.dp(this, 20f), Ui.dp(this, 14f))
         err.visibility = View.GONE
         root.addView(err, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.CENTER))
+        sigTv = Ui.text(this, "", 14f, true, Color.WHITE)
+        sigTv.background = Ui.rect(this, 0xB3000000.toInt(), 18f)
+        sigTv.setPadding(Ui.dp(this, 16f), Ui.dp(this, 8f), Ui.dp(this, 16f), Ui.dp(this, 8f))
+        sigTv.visibility = View.GONE
+        root.addView(sigTv, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.TOP or Gravity.END).apply {
+            setMargins(0, Ui.dp(this@PlayerActivity, 28f), Ui.dp(this@PlayerActivity, 36f), 0)
+        })
         setContentView(root)
     }
 
@@ -736,19 +864,23 @@ class PlayerActivity : Activity() {
                     idx++
                     prevState = Player.STATE_IDLE
                     startCand(p, at)
-                } else if (kind == K_LIVE && retries < 5) {
-                    retries++
+                } else if (kind == K_LIVE && liveTries < LIVE_RETRIES) {
+                    // todos os formatos do link falharam: reconecta o MESMO canal, só com um aviso discreto no canto
+                    liveTries++
                     idx = 0
-                    err.text = "Reconectando…"
-                    err.visibility = View.VISIBLE
+                    showSignal("Reconectando sinal… $liveTries/$LIVE_RETRIES")
                     retryRun?.let { ui.removeCallbacks(it) }
                     val r = Runnable { if (player === p) startCand(p, C.TIME_UNSET) }
                     retryRun = r
                     ui.postDelayed(r, 1200)
+                } else if (kind == K_LIVE && switchToBackup(p)) {
+                    // esgotou as 3 reconexões: já está no link reserva do mesmo canal
                 } else if (smartSwitch(true)) {
                     // 1080p com erro de mídia/decodificador: já está trocando o modo de reprodução (aviso na tela)
                 } else {
-                    err.text = "Não foi possível reproduzir.\n" + (error.message ?: "")
+                    hideSignal(0)
+                    err.text = if (kind == K_LIVE) "Sem sinal neste canal.\nNenhum link reserva disponível."
+                        else "Não foi possível reproduzir.\n" + (error.message ?: "")
                     err.visibility = View.VISIBLE
                 }
             }
@@ -776,6 +908,7 @@ class PlayerActivity : Activity() {
                     smartNotice = false
                     ui.removeCallbacks(hideNotice)
                     retries = 0
+                    if (this@PlayerActivity::sigTv.isInitialized && sigTv.visibility == View.VISIBLE) hideSignal(if (sigBackup) 4000 else 1200)
                 }
                 if (state == Player.STATE_ENDED && kind != K_LIVE) {
                     save()
@@ -831,7 +964,7 @@ class PlayerActivity : Activity() {
         // troca inteligente, estágio 1 em diante: no mínimo o buffer equilibrado (nível 2 de 3), sem estourar a memória
         val lv = maxOf(level, if (smartStage >= 1) 1 else 0).coerceIn(0, 2)
         if (kind == K_LIVE) {
-            val min = intArrayOf(20000, 30000, 40000)[lv]
+            val min = intArrayOf(25000, 30000, 40000)[lv]
             val max = intArrayOf(50000, 60000, 70000)[lv]
             b.setBufferDurationsMs(min, max, intArrayOf(2500, 3500, 5000)[lv], intArrayOf(5000, 7000, 10000)[lv])
         } else {
@@ -843,7 +976,8 @@ class PlayerActivity : Activity() {
         val heap = Runtime.getRuntime().maxMemory()
         val mb = intArrayOf(48, 64, 80)[lv].toLong() * 1024 * 1024
         b.setTargetBufferBytes(minOf(mb, heap * 35 / 100).toInt())
-        b.setPrioritizeTimeOverSizeThresholds(false)
+        // ao vivo: prioriza o tempo de buffer (25–50 s) em vez do tamanho; em aparelho com pouca memória volta a respeitar o limite em bytes
+        b.setPrioritizeTimeOverSizeThresholds(kind == K_LIVE && heap >= 192L * 1024 * 1024)
         b.setBackBuffer(if (kind == K_LIVE) 0 else 10000, false)
         return b.build()
     }
@@ -868,6 +1002,61 @@ class PlayerActivity : Activity() {
                 escalate(false)
             }
         }
+    }
+
+    /** Aviso discreto no canto da tela (sem pop-up de erro). Some sozinho quando o canal volta a tocar. */
+    private fun showSignal(msg: String, backup: Boolean = false) {
+        sigBackup = backup
+        sigTv.text = msg
+        sigTv.visibility = View.VISIBLE
+        sigTv.bringToFront()
+        ui.removeCallbacks(hideSig)
+        ui.postDelayed(hideSig, 30_000)   // segurança: some mesmo se o canal nunca voltar
+    }
+
+    private fun hideSignal(delayMs: Long) {
+        ui.removeCallbacks(hideSig)
+        if (delayMs <= 0) hideSig.run() else ui.postDelayed(hideSig, delayMs)
+    }
+
+    /** Canal preso carregando: reconecta o mesmo link até [LIVE_RETRIES] vezes; esgotado, vai para o link reserva. */
+    private fun liveRecover(p: ExoPlayer) {
+        if (liveTries < LIVE_RETRIES) {
+            liveTries++
+            showSignal("Reconectando sinal… $liveTries/$LIVE_RETRIES")
+            lastSeekAt = SystemClock.uptimeMillis()   // a reconexão em si não conta como travada
+            prevState = Player.STATE_IDLE
+            startCand(p, C.TIME_UNSET)   // mesmo stream; prepare() + play() sem fechar a tela
+        } else if (!switchToBackup(p)) {
+            hideSignal(0)
+            err.text = "Sem sinal neste canal.\nNenhum link reserva disponível."
+            err.visibility = View.VISIBLE
+        }
+    }
+
+    /**
+     * Troca para outra fonte do MESMO canal (nome-base igual na lista, ignorando FHD/HD/SD/4K/H265/[ALT]/[RESERVA]/servidor).
+     * Mantém o canal na tela (número, nome, favoritos); só o link de reprodução muda. false = não há mais link reserva.
+     */
+    private fun switchToBackup(p: ExoPlayer): Boolean {
+        if (kind != K_LIVE) return false
+        val cat = Session.catalog
+        val cur = cat?.byKey?.get(key)
+        triedKeys.add(key)
+        val alt = ChannelBackup.next(cat, cur, triedKeys) ?: return false
+        triedKeys.add(alt.key)
+        url = alt.url
+        buildCands()
+        liveTries = 0
+        bufSince = 0L
+        readySince = 0L
+        prevState = Player.STATE_IDLE
+        lastSeekAt = SystemClock.uptimeMillis()
+        showSignal("Alternado para sinal reserva", true)
+        err.visibility = View.GONE
+        startCand(p, C.TIME_UNSET)
+        liveTech.text = techText()
+        return true
     }
 
     /** Vídeo em 1080p (ou maior) tocando agora. */
@@ -1004,6 +1193,7 @@ class PlayerActivity : Activity() {
         // nada pendente do player antigo pode disparar no novo (evita temporizadores duplicados e vazamento)
         ui.removeCallbacks(fillRun)
         ui.removeCallbacks(hideNotice)
+        ui.removeCallbacks(hideSig)
         smartRun?.let { ui.removeCallbacks(it) }
         smartRun = null
         retryRun?.let { ui.removeCallbacks(it) }
@@ -1385,6 +1575,11 @@ class PlayerActivity : Activity() {
         kind = x.kind
         buildCands()
         err.visibility = View.GONE
+        // canal novo (zapping): zera reconexões e a lista de links reserva já usados
+        liveTries = 0
+        triedKeys.clear()
+        sigBackup = false
+        hideSignal(0)
         player?.let { startCand(it, C.TIME_UNSET) }
         Session.info?.id?.let { Store.setLastLive(this, it, key, grp) }
         showBanner()
@@ -1497,7 +1692,7 @@ class PlayerActivity : Activity() {
         val groups = Session.liveGroups()
         if (gi !in groups.indices) return
         val list = groups[gi].second
-        chAd.setItems(list.size, { val n = Session.liveNumber(list[it].key); (if (n > 0) "$n   " else "") + list[it].title }, list.indexOfFirst { it.key == key })
+        chAd.setItems(list, key)
     }
 
     private fun chooseChannel(i: Int) {
@@ -1888,6 +2083,34 @@ class PlayerActivity : Activity() {
             if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_MENU) {
                 if (down) closePanels()
                 return true
+            }
+            // menu de canais: ▲ ▼ andam de um em um dentro da lista e PARAM no primeiro/último (nunca pulam para outra coluna)
+            if (chanPanel.visibility == View.VISIBLE && (code == KeyEvent.KEYCODE_DPAD_DOWN || code == KeyEvent.KEYCODE_DPAD_UP)) {
+                val f = currentFocus
+                val rv = when {
+                    f == null -> null
+                    chList.findContainingViewHolder(f) != null -> chList
+                    catList.findContainingViewHolder(f) != null -> catList
+                    else -> null
+                }
+                if (rv != null) {
+                    if (down) {
+                        val pos = rv.findContainingViewHolder(f!!)?.adapterPosition ?: RecyclerView.NO_POSITION
+                        val n = rv.adapter?.itemCount ?: 0
+                        val target = if (code == KeyEvent.KEYCODE_DPAD_DOWN) pos + 1 else pos - 1
+                        if (pos != RecyclerView.NO_POSITION && target in 0 until n) {
+                            val tv = rv.findViewHolderForAdapterPosition(target)?.itemView
+                            if (tv != null) {
+                                tv.requestFocus()
+                                rv.smoothScrollToPosition(target)   // só rola o necessário para o item aparecer inteiro
+                            } else {
+                                rv.scrollToPosition(target)
+                                rv.post { rv.findViewHolderForAdapterPosition(target)?.itemView?.requestFocus() }
+                            }
+                        }
+                    }
+                    return true
+                }
             }
             // no painel de episódios ◀ ▶ não saem da lista
             if (epPanel.visibility == View.VISIBLE && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) return true

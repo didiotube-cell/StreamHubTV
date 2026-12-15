@@ -304,6 +304,73 @@ object Tmdb {
         })
     }
 
+    // ---------- prévia real de cada episódio (still do TMDB) ----------
+    private const val STILL_PREFS = "tmdb_stills1"
+    private val stillMem = HashMap<String, Map<Int, String>>()
+    private val stillWaiting = HashMap<String, ArrayList<(Map<Int, String>) -> Unit>>()
+
+    private fun parseStills(s: String): Map<Int, String> {
+        val m = HashMap<Int, String>()
+        for (p in s.split(";")) {
+            val i = p.indexOf('=')
+            if (i > 0) p.substring(0, i).toIntOrNull()?.let { m[it] = p.substring(i + 1) }
+        }
+        return m
+    }
+
+    /** Imagens (still) dos episódios da temporada: número do episódio -> caminho TMDB. Vazio se não houver. Resposta na thread da tela. */
+    fun stills(ctx: Context, title: String, season: Int, cb: (Map<Int, String>) -> Unit) {
+        if (TMDB_API_KEY.isEmpty() || title.isEmpty()) return
+        val key = keyOf(title, K_SERIES) + "#" + season
+        val app = ctx.applicationContext
+        synchronized(stillMem) {
+            stillMem[key]?.let { got -> Net.ui.post { cb(got) }; return }
+            app.getSharedPreferences(STILL_PREFS, Context.MODE_PRIVATE).getString(key, null)?.let { sv ->
+                val got = parseStills(sv)
+                stillMem[key] = got
+                Net.ui.post { cb(got) }
+                return
+            }
+            val w = stillWaiting[key]
+            if (w != null) { w.add(cb); return }
+            stillWaiting[key] = arrayListOf(cb)
+        }
+        val (name, year) = clean(title)
+        Net.tmdb.execute(TmdbJob(1) {
+            var out: Map<Int, String> = emptyMap()
+            var ok = true
+            try {
+                var b = peekBasic(app, title, K_SERIES)
+                if (b == null) {
+                    b = fetchBasic(name, year, true)
+                    storeBasic(app, keyOf(title, K_SERIES), b)
+                }
+                if (b.id != 0) {
+                    val o = JSONObject(Net.getQuick("https://api.themoviedb.org/3/tv/" + b.id + "/season/" + season + "?api_key=" + TMDB_API_KEY + "&language=pt-BR"))
+                    val a = o.optJSONArray("episodes")
+                    val m = HashMap<Int, String>()
+                    if (a != null) for (i in 0 until a.length()) {
+                        val e = a.getJSONObject(i)
+                        val p = e.optString("still_path")
+                        if (p.isNotEmpty() && p != "null") m[e.optInt("episode_number")] = p
+                    }
+                    out = m
+                }
+            } catch (e: Exception) { ok = false }
+            val cbs: List<(Map<Int, String>) -> Unit>
+            synchronized(stillMem) {
+                if (ok) {
+                    stillMem[key] = out
+                    if (out.isNotEmpty()) app.getSharedPreferences(STILL_PREFS, Context.MODE_PRIVATE).edit()
+                        .putString(key, out.entries.joinToString(";") { it.key.toString() + "=" + it.value }).apply()
+                }
+                cbs = stillWaiting.remove(key) ?: arrayListOf()
+            }
+            val res = out
+            Net.ui.post { for (c in cbs) c(res) }
+        })
+    }
+
     private fun fetchImages(id: Int, tv: Boolean): TmdbArt {
         val kind = if (tv) "tv" else "movie"
         val base = "https://api.themoviedb.org/3/"

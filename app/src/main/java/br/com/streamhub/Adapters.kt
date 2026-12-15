@@ -1046,33 +1046,51 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
         }
     }
 
+    /** Imagens possíveis do destaque, da melhor para a pior (se uma falhar ao baixar, tenta a próxima: nunca fica escuro). */
+    private fun heroUrls(hr: Card, b: TmdbBasic?, art: TmdbArt?): List<String> {
+        val itm = hr.data as? Item
+        val out = ArrayList<String>()
+        if (art != null) {
+            if (art.backdrop.isNotEmpty()) out.add(Img.tmdbBack(art.backdrop, "w1280"))
+            if (art.anyBackdrop.isNotEmpty()) out.add(Img.tmdbBack(art.anyBackdrop, "w1280"))
+        }
+        if (b != null) {
+            if (b.backdrop.isNotEmpty()) out.add(Img.tmdbBack(b.backdrop, "w1280"))
+            if (b.poster.isNotEmpty()) out.add(Img.tmdbBack(b.poster, "w780"))
+        }
+        val bd = itm?.backdrop ?: ""
+        if (bd.isNotEmpty()) out.add(Img.hd(bd, true))
+        if (hr.poster.isNotEmpty()) out.add(Img.hd(hr.poster, false))
+        return out.filter { it.isNotEmpty() }.distinct()
+    }
+
     /** Banner do TMDB (sem texto quando existir); a imagem da lista só entra se o TMDB não tiver nenhuma. */
     private fun showHero(hr: Card, b: TmdbBasic?) {
-        val itm = hr.data as? Item
-        val bd = itm?.backdrop ?: ""
         val art = if (b != null && b.id != 0) Tmdb.peekArt(context, cardTitle(hr), cardKind(hr)) else null
-        val url = when {
-            art != null && art.backdrop.isNotEmpty() -> Img.tmdbBack(art.backdrop, "w1280")
-            b != null && b.backdrop.isNotEmpty() -> Img.tmdbBack(b.backdrop, "w1280")
-            b != null && b.poster.isNotEmpty() -> Img.tmdbBack(b.poster, "w780")
-            bd.isNotEmpty() -> Img.hd(bd, true)
-            else -> Img.hd(hr.poster, false)
-        }
-        loadHero(url)
+        loadHero(heroUrls(hr, b, art))
         // ainda não temos o banner sem texto: busca e troca quando chegar
         if (b != null && b.id != 0 && art == null) {
             Tmdb.art(context, cardTitle(hr), cardKind(hr)) { a ->
-                if (card === hr && a.backdrop.isNotEmpty()) loadHero(Img.tmdbBack(a.backdrop, "w1280"))
+                if (card === hr && a.backdrop.isNotEmpty()) loadHero(heroUrls(hr, b, a))
             }
         }
     }
 
-    private fun loadHero(url: String) {
-        if (url == lastUrl) return
-        lastUrl = url
+    private fun loadHero(urls: List<String>) {
+        val first = urls.firstOrNull() ?: ""
+        if (first == lastUrl) return
+        lastUrl = first
+        if (first.isEmpty()) { img.setImageDrawable(null); return }
+        tryHero(urls, 0)
+    }
+
+    private fun tryHero(urls: List<String>, i: Int) {
         val dm = resources.displayMetrics
-        if (url.isNotEmpty()) img.load(url) { size((dm.widthPixels * 0.9f).toInt(), (dm.heightPixels * 0.67f).toInt()); crossfade(true); allowRgb565(false) }
-        else img.setImageDrawable(null)
+        val root = urls[0]
+        img.load(urls[i]) {
+            size((dm.widthPixels * 0.9f).toInt(), (dm.heightPixels * 0.67f).toInt()); crossfade(true); allowRgb565(false)
+            listener(onError = { _, _ -> if (lastUrl == root && i + 1 < urls.size) tryHero(urls, i + 1) })
+        }
     }
 }
 

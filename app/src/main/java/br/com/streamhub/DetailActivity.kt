@@ -494,6 +494,20 @@ class DetailActivity : Activity() {
         t.maxLines = 2
         Ui.titleStyle(t, x.group, x.title, x.kind)
         leftC.addView(t)
+        // logo da série (TMDB) no lugar do nome em texto
+        val epLogo = ImageView(this)
+        epLogo.adjustViewBounds = true
+        epLogo.scaleType = ImageView.ScaleType.FIT_START
+        epLogo.maxWidth = (dm.widthPixels * 0.22f).toInt()
+        epLogo.maxHeight = Ui.dp(this, 84f)
+        epLogo.visibility = View.GONE
+        leftC.addView(epLogo, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { topMargin = Ui.dp(this@DetailActivity, 2f) })
+        Img.titleLogo(this, x.title, x.kind) { u ->
+            if (!isFinishing && !isDestroyed) epLogo.load(u) {
+                crossfade(true)
+                listener(onSuccess = { _, _ -> if (!isFinishing && !isDestroyed) { t.visibility = View.GONE; epLogo.visibility = View.VISIBLE } })
+            }
+        }
         val sm = Ui.text(this, metaLine(x), 12f, true, 0xFFD8D8D8.toInt())
         sm.setPadding(0, Ui.dp(this, 4f), 0, Ui.dp(this, 16f))
         leftC.addView(sm)
@@ -504,6 +518,7 @@ class DetailActivity : Activity() {
         rv.clipToPadding = false
         rv.setPadding(0, 0, 0, Ui.dp(this, 40f))
         rv.itemAnimator = null
+        rv.setItemViewCacheSize(6)
         val hist = Store.history(this).associateBy { it.key }
         val firstEp = nextEp(s)
         if (curSeason !in s.seasons.keys) curSeason = firstEp?.season ?: s.seasons.keys.first()
@@ -565,7 +580,12 @@ class DetailActivity : Activity() {
         fun fill(season: Int, focusIdx: Int) {
             curSeason = season
             val eps = s.seasons[season] ?: emptyList()
-            rv.adapter = EpAdapter(eps, hist, { playEpisode(it) }, { epMenu(it) })
+            val ad = EpAdapter(eps, hist, { playEpisode(it) }, { epMenu(it) })
+            rv.adapter = ad
+            // prévia real de cada episódio (TMDB); até chegar usa a imagem da lista
+            Tmdb.stills(this, x.title, season) { m ->
+                if (!isFinishing && !isDestroyed && rv.adapter === ad && m.isNotEmpty()) ad.setStills(m)
+            }
             paintSeasons(-1)
             if (focusIdx >= 0) {
                 rv.scrollToPosition(focusIdx)
@@ -672,6 +692,12 @@ class DetailActivity : Activity() {
 
         override fun getItemCount() = eps.size
 
+        private var stills: Map<Int, String> = emptyMap()
+        fun setStills(m: Map<Int, String>) {
+            stills = m
+            notifyItemRangeChanged(0, eps.size)
+        }
+
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): EpVH {
             val c = parent.context
             val root = LinearLayout(c)
@@ -744,8 +770,9 @@ class DetailActivity : Activity() {
             h.plot.text = e.plot
             h.dur.text = if (e.duration.isNotEmpty() && e.duration != "null") "(" + e.duration + ")" else ""
             val fb = if (x != null && x.backdrop.isNotEmpty()) x.backdrop else (x?.poster ?: "")
-            val u = e.poster.ifEmpty { fb }
-            if (u.isNotEmpty()) h.img.load(Img.thumb(u)) { size(Ui.dp(h.root.context, 190f), Ui.dp(h.root.context, 107f)); crossfade(false) }
+            val still = stills[e.num]
+            val u = if (still != null) Img.tmdbBack(still, "w300") else e.poster.ifEmpty { fb }
+            if (u.isNotEmpty()) h.img.load(if (still != null) u else Img.thumb(u)) { size(Ui.dp(h.root.context, 190f), Ui.dp(h.root.context, 107f)); crossfade(false) }
             else h.img.setImageDrawable(null)
             val ph = hist[e.key]
             val pr = if (ph != null && ph.dur > 0) (ph.pos.toFloat() / ph.dur.toFloat()).coerceIn(0f, 1f) else 0f
