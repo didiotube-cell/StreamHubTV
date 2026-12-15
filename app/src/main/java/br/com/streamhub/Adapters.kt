@@ -948,8 +948,8 @@ class CardAdapter(
 class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
     private val img = ImageView(c)
     val coverView: View get() = img
-    private val tag = Ui.text(c, "", 11f, true, 0xFFD0D0D0.toInt())
-    private val title = Ui.text(c, "", 40f, true, Color.WHITE)
+    private val tag = Ui.text(c, "", 12f, true, 0xFFB9B9B9.toInt())
+    private val title = Ui.text(c, "", 44f, true, Color.WHITE)
     private val logoIv = ImageView(c)   // arte do nome (TMDB) no lugar do texto
     private val meta = TextView(c)
     private val plot = Ui.text(c, "", 15f, false, 0xFFEDEDED.toInt())
@@ -961,26 +961,24 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
 
     init {
         val dm = c.resources.displayMetrics
-        val r = Ui.dp(c, 16f).toFloat()
-        background = Ui.rect(c, 0xFF101015.toInt(), 16f)
-        clipToOutline = true
-        outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, r) }
-        }
+        setBackgroundColor(0xFF101015.toInt())   // destaque de ponta a ponta (sem cantos arredondados), como no modelo
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         addView(img, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
         val left = View(c)
-        left.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xEE000000.toInt(), 0x88000000.toInt(), 0x00000000))
-        addView(left, FrameLayout.LayoutParams((dm.widthPixels * 0.7f).toInt(), Ui.MATCH, Gravity.START))
+        left.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xF2000000.toInt(), 0x99000000.toInt(), 0x00000000))
+        addView(left, FrameLayout.LayoutParams((dm.widthPixels * 0.68f).toInt(), Ui.MATCH, Gravity.START))
         val bottom = View(c)
-        bottom.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x00000000, 0xCC000000.toInt()))
-        addView(bottom, FrameLayout.LayoutParams(Ui.MATCH, (dm.heightPixels * 0.3f).toInt(), Gravity.BOTTOM))
+        bottom.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x00141414, Ui.BG))   // some suave no fundo da página
+        addView(bottom, FrameLayout.LayoutParams(Ui.MATCH, (dm.heightPixels * 0.34f).toInt(), Gravity.BOTTOM))
 
         val col = LinearLayout(c)
         col.orientation = LinearLayout.VERTICAL
-        col.setPadding(Ui.dp(c, 26f), 0, 0, Ui.dp(c, 22f))
+        col.setPadding(Ui.dp(c, 40f), 0, 0, Ui.dp(c, 26f))
+        tag.letterSpacing = 0.18f
         col.addView(tag)
         title.maxLines = 2
+        title.typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+        title.setLineSpacing(0f, 0.98f)
         title.setPadding(0, Ui.dp(c, 4f), 0, Ui.dp(c, 4f))
         title.setShadowLayer(8f, 0f, 2f, Color.BLACK)
         col.addView(title)
@@ -990,49 +988,36 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
         logoIv.maxHeight = Ui.dp(c, 110f)
         logoIv.visibility = View.GONE
         col.addView(logoIv, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { topMargin = Ui.dp(c, 4f); bottomMargin = Ui.dp(c, 6f) })
-        meta.textSize = 13f
-        meta.setTextColor(0xFFE0E0E0.toInt())
-        meta.setPadding(0, 0, 0, Ui.dp(c, 6f))
+        meta.textSize = 14f
+        meta.setTextColor(0xFFBDBDBD.toInt())
+        meta.setPadding(0, 0, 0, Ui.dp(c, 8f))
         col.addView(meta)
         plot.maxLines = 2
         col.addView(plot)
         val btns = LinearLayout(c)
         btns.orientation = LinearLayout.HORIZONTAL
         btns.setPadding(0, Ui.dp(c, 14f), 0, 0)
-        playBtn = Ui.heroBtn(c, "▶  Assistir", true) { card?.let { host.onHeroPlay(it) } }
-        infoBtn = Ui.heroBtn(c, "Mais informações", false) { card?.let { host.onHeroInfo(it) } }
+        playBtn = Ui.heroBtnRed(c, "▶  Assistir", true) { card?.let { host.onHeroPlay(it) } }
+        infoBtn = Ui.heroBtnRed(c, "Mais informações", false) { card?.let { host.onHeroInfo(it) } }
         btns.addView(playBtn)
-        btns.addView(infoBtn, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { leftMargin = Ui.dp(c, 10f) })
+        btns.addView(infoBtn, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { leftMargin = Ui.dp(c, 12f) })
         col.addView(btns)
         addView(col, FrameLayout.LayoutParams((dm.widthPixels * 0.52f).toInt(), Ui.WRAP, Gravity.BOTTOM or Gravity.START))
 
-        badge.background = Ui.rect(c, 0xCC000000.toInt(), 6f)
-        badge.setPadding(Ui.dp(c, 10f), Ui.dp(c, 6f), Ui.dp(c, 10f), Ui.dp(c, 6f))
-        addView(badge, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.BOTTOM or Gravity.END).apply {
-            setMargins(0, 0, Ui.dp(c, 16f), Ui.dp(c, 18f))
-        })
     }
 
     fun bind(hr: Card) {
         card = hr
         val itm = hr.data as? Item
         tag.text = when (hr.kind) {
-            K_LIVE -> "C A N A L   A O   V I V O"
-            K_MOVIE -> "F I L M E"
-            else -> "S É R I E"
+            K_LIVE -> "CANAL AO VIVO"
+            K_MOVIE -> "FILME"
+            else -> "SÉRIE"
         }
-        Ui.titleStyle(title, itm?.group ?: "", hr.title, hr.kind)
+        title.text = Tmdb.clean(hr.title).first.ifEmpty { hr.title }
         title.visibility = View.VISIBLE
-        logoIv.visibility = View.GONE
-        if (hr.kind != K_LIVE) {
-            Img.titleLogo(context, cardTitle(hr), cardKind(hr)) { u ->
-                if (card === hr) logoIv.load(u) {
-                    crossfade(true)
-                    listener(onSuccess = { _, _ -> if (card === hr) { title.visibility = View.GONE; logoIv.visibility = View.VISIBLE } })
-                }
-            }
-        }
-        meta.text = cardMeta(hr)
+        logoIv.visibility = View.GONE   // no modelo o destaque mostra o nome em texto (a arte do nome fica nos cartões)
+        meta.text = cardMeta(hr).replace("  ·  ", "  •  ")
         plot.text = itm?.plot ?: ""
         plot.visibility = if (plot.text.isEmpty()) View.GONE else View.VISIBLE
         if (hr.kind == K_LIVE) { showHero(hr, null); return }
@@ -1088,7 +1073,7 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
         val dm = resources.displayMetrics
         val root = urls[0]
         img.load(urls[i]) {
-            size((dm.widthPixels * 0.9f).toInt(), (dm.heightPixels * 0.67f).toInt()); crossfade(true); allowRgb565(false)
+            size(dm.widthPixels, (dm.heightPixels * 0.58f).toInt()); crossfade(true); allowRgb565(false)
             listener(onError = { _, _ -> if (lastUrl == root && i + 1 < urls.size) tryHero(urls, i + 1) })
         }
     }
@@ -1137,11 +1122,11 @@ class PageAdapter(
         val dm = c.resources.displayMetrics
         if (viewType == 0) {
             val box = FrameLayout(c)
-            val hh = (dm.heightPixels * 0.67f).toInt()
-            box.layoutParams = RecyclerView.LayoutParams(Ui.MATCH, hh + Ui.dp(c, 12f))
-            box.setPadding(Ui.dp(c, 22f), Ui.dp(c, 6f), Ui.dp(c, 22f), 0)
+            val hh = (dm.heightPixels * 0.56f).toInt() - navH   // altura total do destaque = 56% da tela (inclui a parte atrás do menu)
+            box.layoutParams = RecyclerView.LayoutParams(Ui.MATCH, hh + Ui.dp(c, 6f))
+            box.clipChildren = false
             val hc = HeroCard(c, host)
-            box.addView(hc, FrameLayout.LayoutParams(Ui.MATCH, hh))
+            box.addView(hc, FrameLayout.LayoutParams(Ui.MATCH, hh + navH).apply { topMargin = -navH })
             val oldPlay = hc.playBtn.onFocusChangeListener
             hc.playBtn.setOnFocusChangeListener { v, g ->
                 oldPlay?.onFocusChange(v, g)

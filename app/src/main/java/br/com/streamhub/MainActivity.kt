@@ -1542,7 +1542,7 @@ class MainActivity : Activity(), PageHost {
                 else "Nada por aqui. Confira se a lista tem esse tipo de conteúdo."))
             return
         }
-        val navH = Ui.dp(this, 52f)
+        val navH = Ui.dp(this, 56f)
         val rv = RecyclerView(this)
         rv.layoutManager = PageLayoutManager(this)
         // o RecyclerView, ao perder o foco, procurava a próxima capa a partir da posição antiga (para baixo): desligado

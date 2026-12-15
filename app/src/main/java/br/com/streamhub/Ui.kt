@@ -113,6 +113,30 @@ object Ui {
         return t
     }
 
+    /** Botões do destaque: "Assistir" vermelho e "Mais informações" cinza com borda fina; com foco ficam brancos com anel vermelho. */
+    fun heroBtnRed(c: Context, label: String, red: Boolean, onClick: () -> Unit): TextView {
+        val t = TextView(c)
+        t.text = label
+        t.textSize = 17f
+        t.typeface = Typeface.DEFAULT_BOLD
+        t.gravity = Gravity.CENTER
+        t.setPadding(dp(c, 30f), dp(c, 12f), dp(c, 30f), dp(c, 12f))
+        t.isFocusable = true
+        t.isClickable = true
+        fun style(f: Boolean) {
+            t.background = when {
+                f -> ring(c, 0xFFFFFFFF.toInt(), 8f, ACC)
+                red -> ring(c, ACC, 8f, 0)
+                else -> ring(c, 0xB32A2A2E.toInt(), 8f, 0x66FFFFFF, 1f)
+            }
+            t.setTextColor(if (f) Color.BLACK else Color.WHITE)
+        }
+        style(false)
+        t.setOnFocusChangeListener { _, f -> style(f) }
+        t.setOnClickListener { onClick() }
+        return t
+    }
+
     /** Aba do menu superior. */
     fun navTab(c: Context, label: String, onClick: () -> Unit): TextView {
         val t = TextView(c)
@@ -384,8 +408,163 @@ class OutlineNumber(c: Context, private var txt: String) : View(c) {
 
     init {
         p.style = Paint.Style.STROKE
-        p.strokeWidth = Ui.dp(c, 2f).toFloat()
-        p.color = 0xFFA8A8A8.toInt()
+        p.strokeWidth = Ui.dp(c, 2.6f).toFloat()
+        p.color = 0xFFDADADA.toInt()
+        p.textSize = Ui.dp(c, 120f).toFloat()
+        p.typeface = Typeface.DEFAULT_BOLD
+    }
+
+    override fun onDraw(cv: Canvas) {
+        cv.drawText(txt, Ui.dp(context, 4f).toFloat(), height - Ui.dp(context, 14f).toFloat(), p)
+    }
+}
+
+/** Menu do topo: busca, abas e perfil (como nas TVs de streaming). */
+class TopNav(
+    private val c: Context,
+    private var sel: Int,
+    onPick: (Int) -> Unit,
+    onProfile: () -> Unit,
+    onRefresh: () -> Unit = {}
+) {
+    val view = LinearLayout(c)
+    private val items = arrayOfNulls<View>(6)
+    private val labels = arrayOf("Início", "Canais", "Filmes", "Séries", "Minha lista", "")
+    private var refreshBtn: View? = null
+
+    init {
+        view.orientation = LinearLayout.HORIZONTAL
+        view.gravity = Gravity.CENTER_VERTICAL
+        view.setPadding(Ui.dp(c, 40f), Ui.dp(c, 8f), Ui.dp(c, 32f), Ui.dp(c, 12f))
+        view.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xD9000000.toInt(), 0x00000000))
+
+        // marca do app (canto esquerdo)
+        val brand = ImageView(c)
+        brand.setImageResource(R.drawable.logo_nav)
+        brand.scaleType = ImageView.ScaleType.FIT_CENTER
+        brand.adjustViewBounds = true
+        view.addView(brand, LinearLayout.LayoutParams(Ui.WRAP, Ui.dp(c, 38f)).apply { rightMargin = Ui.dp(c, 22f) })
+
+        for (id in intArrayOf(5, 0, 3, 2, 1, 4)) {
+            val v: View
+            if (id == 5) {
+                val iv = ImageView(c)
+                iv.setImageResource(R.drawable.si_search)
+                val pd = Ui.dp(c, 9f)
+                iv.setPadding(pd, pd, pd, pd)
+                v = iv
+            } else {
+                val t = TextView(c)
+                t.text = labels[id]
+                t.textSize = 16f
+                t.typeface = Typeface.DEFAULT_BOLD
+                t.gravity = Gravity.CENTER
+                t.setPadding(Ui.dp(c, 14f), Ui.dp(c, 7f), Ui.dp(c, 14f), Ui.dp(c, 7f))
+                v = t
+            }
+            v.isFocusable = true
+            v.isClickable = true
+            v.setOnClickListener { onPick(id) }
+            // passar o foco só destaca o botão; a aba muda quando apertar OK
+            v.setOnFocusChangeListener { _, _ -> refresh() }
+            items[id] = v
+            val lp = if (id == 5) LinearLayout.LayoutParams(Ui.dp(c, 38f), Ui.dp(c, 38f)) else LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP)
+            lp.leftMargin = Ui.dp(c, 3f)
+            lp.rightMargin = Ui.dp(c, 3f)
+            view.addView(v, lp)
+        }
+        view.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f))
+
+        // botão discreto "Atualizar lista"
+        val rb = LinearLayout(c)
+        rb.orientation = LinearLayout.HORIZONTAL
+        rb.gravity = Gravity.CENTER_VERTICAL
+        rb.setPadding(Ui.dp(c, 12f), Ui.dp(c, 6f), Ui.dp(c, 14f), Ui.dp(c, 6f))
+        val rIc = ImageView(c)
+        rIc.setImageResource(R.drawable.si_refresh)
+        rb.addView(rIc, LinearLayout.LayoutParams(Ui.dp(c, 20f), Ui.dp(c, 20f)))
+        val rTx = TextView(c)
+        rTx.text = "Atualizar lista"
+        rTx.textSize = 13f
+        rTx.typeface = Typeface.DEFAULT_BOLD
+        rTx.setPadding(Ui.dp(c, 6f), 0, 0, 0)
+        rb.addView(rTx)
+        fun rStyle(f: Boolean) {
+            val sh = GradientDrawable()
+            sh.setColor(if (f) 0xFFFFFFFF.toInt() else 0x26FFFFFF)
+            sh.cornerRadius = Ui.dp(c, 20f).toFloat()
+            if (!f) sh.setStroke(1, 0x33FFFFFF)
+            rb.background = sh
+            val fg = if (f) Color.BLACK else Color.WHITE
+            rIc.setColorFilter(fg)
+            rTx.setTextColor(fg)
+        }
+        rStyle(false)
+        rb.isFocusable = true
+        rb.isClickable = true
+        rb.setOnFocusChangeListener { _, f -> rStyle(f) }
+        rb.setOnClickListener { onRefresh() }
+        refreshBtn = rb
+        view.addView(rb, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { rightMargin = Ui.dp(c, 16f) })
+
+        // perfil com a setinha (canto direito)
+        val info = Session.info
+        val prof = FrameLayout(c)
+        val av = Ui.avatar(c, info?.avatar ?: 0, 34f)
+        prof.addView(av, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        val photo = info?.photo ?: ""
+        if (photo.isNotEmpty()) {
+            val iv = ImageView(c)
+            iv.scaleType = ImageView.ScaleType.CENTER_CROP
+            iv.load(photo) { size(160, 160); crossfade(false) }   // mesmo tamanho da tela de perfis: sai da memória, sem baixar/decodificar de novo
+            prof.addView(iv, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        }
+        prof.isFocusable = true
+        prof.isClickable = true
+        prof.setOnFocusChangeListener { _, f -> prof.foreground = Ui.rect(c, Color.TRANSPARENT, 8f, if (f) Color.WHITE else 0) }
+        prof.setOnClickListener { onProfile() }
+        view.addView(prof, LinearLayout.LayoutParams(Ui.dp(c, 34f), Ui.dp(c, 34f)))
+        val caret = TextView(c)
+        caret.text = "▾"
+        caret.textSize = 16f
+        caret.setTextColor(Color.WHITE)
+        caret.setPadding(Ui.dp(c, 6f), 0, 0, 0)
+        view.addView(caret)
+        refresh()
+    }
+
+    fun refresh() {
+        for (id in 0 until 6) {
+            val v = items[id] ?: continue
+            val f = v.isFocused
+            val shape = GradientDrawable()
+            shape.setColor(if (f) 0xFFFFFFFF.toInt() else 0)
+            shape.cornerRadius = Ui.dp(c, 22f).toFloat()
+            v.background = shape
+            // aba atual em vermelho; com o foco do controle vira pílula branca
+            val fg = if (f) Color.BLACK else if (id == sel) Ui.ACC else Color.WHITE
+            if (v is TextView) v.setTextColor(fg) else if (v is ImageView) v.setColorFilter(fg)
+        }
+    }
+
+    fun select(i: Int) {
+        sel = i
+        for (k in 0 until 7) tint(k, icons[k]?.isFocused == true)
+    }
+}
+
+/** Número grande só com contorno (fila Top 10). */
+class OutlineNumber(c: Context, private var txt: String) : View(c) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    fun setText(t: String) {
+        if (t != txt) { txt = t; invalidate() }
+    }
+
+    init {
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = Ui.dp(c, 2.6f).toFloat()
+        p.color = 0xFFDADADA.toInt()
         p.textSize = Ui.dp(c, 120f).toFloat()
         p.typeface = Typeface.DEFAULT_BOLD
     }
