@@ -536,6 +536,27 @@ class ChannelsActivity : Activity() {
         }
     }
 
+    /**
+     * Move o foco da grade em [delta] linhas (+1 = ▼, -1 = ▲). Se a linha de destino ainda não existe
+     * (fora da tela / reciclada), rola até ela e foca assim que for criada; sem isso a busca de foco
+     * padrão falhava e o foco escapava da grade. Nas pontas (último canal) não faz nada.
+     */
+    private fun moveChannelFocus(from: Int, delta: Int) {
+        if (from == RecyclerView.NO_POSITION) return
+        val target = from + delta
+        if (target < 0 || target >= channels.size) return
+        (chRv.findViewHolderForAdapterPosition(target) as? ChVH)?.let { it.root.requestFocus(); return }
+        chRv.scrollToPosition(target)
+        fun tryFocus(left: Int) {
+            val v = (chRv.findViewHolderForAdapterPosition(target) as? ChVH)?.root
+            when {
+                v != null -> v.requestFocus()
+                left > 0 && !isFinishing -> chRv.postOnAnimation { tryFocus(left - 1) }
+            }
+        }
+        chRv.postOnAnimation { tryFocus(5) }
+    }
+
     /** Volta da grade para a categoria escolhida. */
     private fun focusCategoryRow() {
         val v = catRv.findViewHolderForAdapterPosition(catIdx)?.itemView
@@ -1057,8 +1078,11 @@ class ChannelsActivity : Activity() {
                     when (code) {
                         KeyEvent.KEYCODE_DPAD_LEFT -> { focusCategoryRow(); true }
                         KeyEvent.KEYCODE_DPAD_RIGHT -> { watchBtn.root.requestFocus(); true }
-                        // no último canal ▼ para: o foco não sai da grade (nem cai em outra categoria)
-                        KeyEvent.KEYCODE_DPAD_DOWN -> vh.adapterPosition >= channels.size - 1
+                        // ▼/▲ são tratados aqui: o foco anda de canal em canal e nunca escapa da grade
+                        // (nem cai em outra categoria), mesmo com a próxima linha ainda fora da tela
+                        KeyEvent.KEYCODE_DPAD_DOWN -> { moveChannelFocus(vh.adapterPosition, +1); true }
+                        KeyEvent.KEYCODE_DPAD_UP ->
+                            if (vh.adapterPosition > 0) { moveChannelFocus(vh.adapterPosition, -1); true } else false
                         else -> false
                     }
                 } else false
