@@ -120,6 +120,12 @@ class PageLayoutManager(c: android.content.Context) : LinearLayoutManager(c) {
         extraLayoutSpace[0] = h
         extraLayoutSpace[1] = h
     }
+
+    /**
+     * A página NUNCA rola sozinha quando uma capa ganha foco (era isso que fazia as capas e a fila inteira subirem/descerem
+     * a cada ◀ ▶): quem rola a página é só a troca de fila (MainActivity.onRowFocus), num único movimento suave.
+     */
+    override fun requestChildRectangleOnScreen(parent: RecyclerView, child: View, rect: Rect, immediate: Boolean, focusedChildVisible: Boolean): Boolean = false
 }
 
 class RowLayoutManager(c: Context, private val rv: RecyclerView) : LinearLayoutManager(c, LinearLayoutManager.HORIZONTAL, false) {

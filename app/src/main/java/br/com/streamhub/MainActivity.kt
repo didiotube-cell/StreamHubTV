@@ -55,6 +55,7 @@ class MainActivity : Activity(), PageHost {
     private var rowCardOffset = 0                    // distância do topo da fila ao topo da capa (título + espaços), medida na tela
     private var pinGap = 0                        // altura do destaque fixo: as filas rolam para logo abaixo dele
     private var lastAligned = -1
+    private var correctedRow = -1   // a conferência final só pode rolar a página UMA vez por fila (antes rolava a cada capa e a fila pulava)
     private val REQ_FILE = 77
     private val REQ_PHOTO = 78
     private var photoCb: ((String) -> Unit)? = null
@@ -1598,6 +1599,7 @@ class MainActivity : Activity(), PageHost {
         pageRv = null
         pageAd = null
         lastAligned = -1
+        correctedRow = -1
         val cat = Session.catalog ?: return
         if (tab == 5) renderSearch(cat, ct) else renderPage(cat, ct, grab)
     }
@@ -1979,8 +1981,9 @@ class MainActivity : Activity(), PageHost {
         val hl = IntArray(2); hero.getLocationOnScreen(hl)
         val heroBottom = hl[1] + hero.height
         val deficit = heroBottom + Ui.dp(this, CoverSize.HERO_CLEAR) - fl[1]
-        if (deficit > Ui.dp(this, 2f) && clearTries < 2) {
+        if (deficit > Ui.dp(this, 2f) && clearTries < 2 && correctedRow != lastAligned) {
             clearTries++
+            correctedRow = lastAligned
             rv.smoothScrollBy(0, -deficit, FocusFx.EASE, 220)
             scheduleClear(330)
             return

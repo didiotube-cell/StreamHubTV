@@ -256,6 +256,7 @@ class PlayerActivity : Activity() {
     private val pauseInfoRun = Runnable { if (player?.playWhenReady == false) showPauseInfo() }
     private lateinit var epBtn: View
     private var btnMode = false
+    private var pauseInfoOn = false   // título + sinopse grandes: só depois de 5 s pausado
     private lateinit var titleTv: TextView
     private lateinit var titleLogo: ImageView
     private var logoName = ""
@@ -536,12 +537,10 @@ class PlayerActivity : Activity() {
         btnRow.orientation = LinearLayout.HORIZONTAL
         btnRow.gravity = Gravity.CENTER_VERTICAL
         fun gap() = View(this).also { btnRow.addView(it, LinearLayout.LayoutParams(0, 1, 1f)) }
-        btnRow.addView(seekBtn(false) { seek(-10_000) })
         playBtn = playerBtn(R.drawable.pl_pause, "Pausar") { togglePlay() }
         playBtnIcon = (playBtn as LinearLayout).getChildAt(0) as ImageView
         playBtnLabel = (playBtn as LinearLayout).getChildAt(1) as TextView
         btnRow.addView(playBtn)
-        btnRow.addView(seekBtn(true) { seek(10_000) })
         gap()
         btnRow.addView(playerBtn(R.drawable.pl_audio, "Áudio") { showMenu("Áudio", audioMenu()) })
         gap()
@@ -1393,13 +1392,14 @@ class PlayerActivity : Activity() {
         if (!this::topInfo.isInitialized) return
         val live = kind == K_LIVE
         val paused = player?.playWhenReady == false
-        topInfo.visibility = if (live) View.GONE else View.VISIBLE
-        btnWrap.visibility = if (live) View.GONE else View.VISIBLE
-        val showPlot = paused && plotTv.text.isNotEmpty()
+        val big = paused && pauseInfoOn && !live
+        topInfo.visibility = if (big) View.VISIBLE else View.GONE
+        btnWrap.visibility = if (btnMode && !live) View.VISIBLE else View.GONE   // opções embaixo: só com ▼
+        val showPlot = big && plotTv.text.isNotEmpty()
         plotTv.visibility = if (showPlot) View.VISIBLE else View.GONE
-        badgeRow.visibility = if (paused && !live) View.VISIBLE else View.GONE
+        badgeRow.visibility = if (big) View.VISIBLE else View.GONE
         centerPause.visibility = if (paused && !live) View.VISIBLE else View.GONE
-        if (paused && !live) fillBadges()
+        if (big) fillBadges()
     }
 
     /** Classificação, qualidade, áudio e gêneros (TMDB + o que está tocando agora). */
@@ -1462,12 +1462,10 @@ class PlayerActivity : Activity() {
         val p = player ?: return
         if (p.isPlaying) {
             p.pause()
-            flashHint("❚❚  Pausado")
             ui.removeCallbacks(pauseInfoRun)
-            showPauseInfo()   // a tela de pausa já abre completa: título, episódio, selos, sinopse e ícone de pausa
+            ui.postDelayed(pauseInfoRun, 5000)   // título + sinopse só depois de 5 s pausado (sem etiqueta extra: um player só)
         } else {
             p.play()
-            flashHint("▶  Reproduzindo")
             hidePauseInfo()
         }
         showControls()
@@ -1480,13 +1478,13 @@ class PlayerActivity : Activity() {
         tagEp.text = epTv.text
         tagEp.visibility = if (epTv.text.isEmpty()) View.GONE else View.VISIBLE
         controls.visibility = View.VISIBLE
-        pauseTag.visibility = View.VISIBLE
     }
 
     /** Depois de uns 10 s pausado, a etiqueta some e aparece o bloco grande (título, episódio e sinopse). */
     private fun showPauseInfo() {
         val p = player ?: return
         pauseTag.visibility = View.GONE
+        pauseInfoOn = true
         fillInfo()
         updateControls(p)
         controls.visibility = View.VISIBLE
@@ -1498,6 +1496,7 @@ class PlayerActivity : Activity() {
         ui.removeCallbacks(pauseInfoRun)
         topInfo.animate().cancel()
         pauseTag.visibility = View.GONE
+        pauseInfoOn = false
         updateOverlayMode()
     }
 
@@ -2068,12 +2067,14 @@ class PlayerActivity : Activity() {
         showControls()
         btnWrap.visibility = View.VISIBLE
         btnMode = true
+        updateOverlayMode()
         ui.removeCallbacks(hideControls)
         playBtn.requestFocus()   // o foco começa em Pausar (◀ ▶ andam pelos botões)
     }
 
     private fun exitButtons() {
         btnMode = false
+        btnWrap.visibility = View.GONE
         controls.clearFocus()
         view.requestFocus()
         showControls()
