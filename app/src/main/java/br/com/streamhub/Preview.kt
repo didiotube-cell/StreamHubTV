@@ -36,14 +36,12 @@ class PreviewHost(private val act: Activity) {
     private var cover: View? = null
     private var paused = false
     private var soundOn = false
-    private var revealedTok = -1
 
     inner class Bridge(private val t: Int) {
         @JavascriptInterface
         fun ok() {
             Net.ui.post {
                 if (t == token) {
-                    revealedTok = t
                     web?.animate()?.alpha(1f)?.setDuration(TrailerFx.FADE_MS)?.withEndAction { try { web?.invalidate() } catch (e: Exception) { } }?.start()
                     onVisible?.invoke(true)
                     // depois do fade, esconde a capa para ela nunca ficar por cima do vídeo
@@ -66,9 +64,6 @@ class PreviewHost(private val act: Activity) {
     private fun makeWeb(): WebView {
         val w = WebView(act)
         w.setBackgroundColor(Color.BLACK)
-        // composição por hardware + WebChromeClient: necessários para o vídeo ser desenhado no Fire TV
-        w.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-        w.webChromeClient = android.webkit.WebChromeClient()
         w.isFocusable = false
         w.isClickable = false
         w.isLongClickable = false
@@ -120,7 +115,7 @@ class PreviewHost(private val act: Activity) {
             spare = null
             (w.parent as? android.view.ViewGroup)?.removeView(w)
             w.animate().cancel()
-            w.alpha = if (TrailerHtml.FIRE) 1f else TrailerFx.HIDDEN_ALPHA   // Fire TV: sempre opaco (alpha < 1 = vídeo preto); outros: nunca 0: com alpha 0 o WebView não é desenhado e o vídeo fica preto (só o som toca)
+            w.alpha = TrailerFx.HIDDEN_ALPHA   // nunca 0: com alpha 0 o WebView não é desenhado e o vídeo fica preto (só o som toca)
             w.onResume()
             w.removeJavascriptInterface("Android")
             w.addJavascriptInterface(Bridge(t), "Android")
@@ -130,7 +125,7 @@ class PreviewHost(private val act: Activity) {
             w.loadDataWithBaseURL(TrailerHtml.BASE, TrailerHtml.build(id, sound, false, true), "text/html", "utf-8", null)
             web = w
             holder = parent
-            Net.ui.postDelayed({ if (t == token && revealedTok != t) stop() }, LOAD_TIMEOUT_MS)
+            Net.ui.postDelayed({ if (t == token && w.alpha < 1f) stop() }, LOAD_TIMEOUT_MS)
         } catch (e: Exception) {
             web = null
             holder = null

@@ -17,13 +17,6 @@ object TrailerHtml {
     /** Endereço que identifica o app para o YouTube (necessário para o trailer tocar embutido). */
     const val BASE = "https://br.com.streamhub"
 
-    /**
-     * Fire TV / Fire OS (Amazon): WebView com transparência (alpha < 1) mostra o vídeo PRETO e só toca o som.
-     * Neste aparelho o WebView fica sempre 100% opaco e quem esconde a faixa inicial do YouTube é um véu preto
-     * dentro da página (que some com fade na hora certa). Nos outros aparelhos nada muda.
-     */
-    val FIRE: Boolean = android.os.Build.MANUFACTURER.equals("Amazon", ignoreCase = true)
-
     /** Tempo (ms) que o vídeo toca escondido até a faixa do YouTube (título, pausa, setas) sumir sozinha. */
     private const val REVEAL_MS = 3600
 
@@ -38,9 +31,7 @@ object TrailerHtml {
             "<body style='margin:0;background:#000;overflow:hidden'>" +
             "<div id='p' style='position:absolute;left:0;top:0;width:100%;height:100%'></div>" +
             "<div style='position:absolute;left:0;top:0;width:100%;height:100%;z-index:5;background:" + (if (dim) "linear-gradient(to bottom,rgba(0,0,0," + TrailerFx.TOP + "),rgba(0,0,0," + TrailerFx.DIM + "),rgba(0,0,0," + TrailerFx.BOTTOM + "))" else "transparent") + "'></div>" +
-            (if (FIRE) "<div id='veil' style='position:absolute;left:0;top:0;width:100%;height:100%;z-index:9;background:#000;opacity:1;transition:opacity " + TrailerFx.FADE_MS + "ms'></div>" else "") +
             "<script src='https://www.youtube.com/iframe_api'></script><script>" +
-            "function revealUi(){var v=document.getElementById('veil');if(v)v.style.opacity='0';}" +
             "var pl,shown=false,tm=null,allowPause=" + allowPause + ",snd=" + sound + ";" +
             "function loud(){try{pl.unMute();pl.setVolume(100);}catch(x){}}" +
             "function loopCheck(){try{var d=pl.getDuration();var t=pl.getCurrentTime();" +
@@ -54,7 +45,7 @@ object TrailerHtml {
             "e.target.playVideo();setInterval(loopCheck,400);setInterval(guard,700);" +
             "setTimeout(function(){try{if(snd&&pl.getPlayerState()!=1){pl.mute();pl.playVideo();}}catch(x){}},3500);}," +
             "onStateChange:function(e){" +
-            "if(e.data==1){" + (if (sound) "loud();" else "") + "if(!shown&&tm==null){tm=setTimeout(function(){shown=true;revealUi();Android.ok();}," + REVEAL_MS + ");}}" +
+            "if(e.data==1){" + (if (sound) "loud();" else "") + "if(!shown&&tm==null){tm=setTimeout(function(){shown=true;Android.ok();}," + REVEAL_MS + ");}}" +
             "else if(e.data==0){pl.seekTo(0,true);pl.playVideo();}" +
             "else if(e.data==2&&!allowPause){pl.playVideo();}" +
             "}," +
@@ -100,9 +91,7 @@ class TrailerActivity : Activity() {
             val w = WebView(this)
             w.setBackgroundColor(Color.BLACK)
             w.isFocusable = false
-            w.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-            w.webChromeClient = android.webkit.WebChromeClient()
-            w.alpha = if (TrailerHtml.FIRE) 1f else TrailerFx.HIDDEN_ALPHA   // quase invisível (nunca 0: com alpha 0 o vídeo fica preto); aparece quando a faixa do YouTube some
+            w.alpha = TrailerFx.HIDDEN_ALPHA   // quase invisível (nunca 0: com alpha 0 o vídeo fica preto); aparece quando a faixa do YouTube some
             val st = w.settings
             st.javaScriptEnabled = true
             st.domStorageEnabled = true
