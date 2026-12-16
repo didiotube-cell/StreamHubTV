@@ -256,6 +256,7 @@ class PlayerActivity : Activity() {
     private val pauseInfoRun = Runnable { if (player?.playWhenReady == false) showPauseInfo() }
     private lateinit var epBtn: View
     private var btnMode = false
+    private var downArmed = false   // 1º ▼ mostra a barra; 2º ▼ mostra as opções de baixo
     private var pauseInfoOn = false   // título + sinopse grandes: só depois de 5 s pausado
     private lateinit var titleTv: TextView
     private lateinit var titleLogo: ImageView
@@ -378,7 +379,7 @@ class PlayerActivity : Activity() {
             ui.postDelayed(this, 500)
         }
     }
-    private val hideControls = Runnable { if (!btnMode && player?.playWhenReady != false) controls.visibility = View.GONE }
+    private val hideControls = Runnable { if (!btnMode && player?.playWhenReady != false) { controls.visibility = View.GONE; downArmed = false } }
     private val hideHint = Runnable { seekHint.visibility = View.GONE }
     private val hideBanner = Runnable { chanBanner.visibility = View.GONE; liveBar.visibility = View.GONE }
     /** Modo Sono: conta só enquanto o vídeo está tocando e sem nenhum aviso aberto. */
@@ -1394,7 +1395,7 @@ class PlayerActivity : Activity() {
         val paused = player?.playWhenReady == false
         val big = paused && pauseInfoOn && !live
         topInfo.visibility = if (big) View.VISIBLE else View.GONE
-        btnWrap.visibility = if (live) View.GONE else View.VISIBLE   // opções (áudio, legendas, episódios, próximo...) sempre junto dos controles
+        btnWrap.visibility = if (btnMode && !live) View.VISIBLE else View.GONE   // opções de baixo: só depois do 2º ▼
         val showPlot = big && plotTv.text.isNotEmpty()
         plotTv.visibility = if (showPlot) View.VISIBLE else View.GONE
         badgeRow.visibility = if (big) View.VISIBLE else View.GONE
@@ -2084,6 +2085,8 @@ class PlayerActivity : Activity() {
 
     private fun exitButtons() {
         btnMode = false
+        downArmed = false
+        btnWrap.visibility = View.GONE
         controls.clearFocus()
         view.requestFocus()
         showControls()
@@ -2387,7 +2390,7 @@ class PlayerActivity : Activity() {
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> if (!live) seek(-10_000)
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> if (!live) seek(10_000)
             KeyEvent.KEYCODE_DPAD_UP -> if (live) zap(-1) else showControls()
-            KeyEvent.KEYCODE_DPAD_DOWN -> if (live) zap(1) else if (controls.visibility == View.VISIBLE) enterButtons() else showControls()
+            KeyEvent.KEYCODE_DPAD_DOWN -> if (live) zap(1) else if (controls.visibility == View.VISIBLE && downArmed) enterButtons() else { downArmed = true; showControls() }
             KeyEvent.KEYCODE_MENU -> openOptions()
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> togglePlay()
             else -> if (live) { if (liveBar.visibility == View.VISIBLE) openChannelPanel() else showBanner() } else togglePlay()
