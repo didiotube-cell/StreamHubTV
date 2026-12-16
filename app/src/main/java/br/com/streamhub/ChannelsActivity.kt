@@ -920,6 +920,7 @@ class ChannelsActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
+        Cloud.flush(this)   // envia mudanças pendentes para a conta
         PlayerHandoff.clear()   // se a tela cheia não pegou o player, descarta
         if (previewKey.isNotEmpty()) autoKey = previewKey   // saiu do app: ao voltar, retoma o mesmo canal
         releasePlayer()

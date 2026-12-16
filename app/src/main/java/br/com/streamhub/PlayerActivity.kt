@@ -233,6 +233,18 @@ class PlayerActivity : Activity() {
     private lateinit var plotTv: TextView
     private lateinit var pausedTv: TextView
     private lateinit var btnRow: LinearLayout
+    private lateinit var centerPause: ImageView   // ícone grande de pausa no meio da tela
+    private lateinit var badgeRow: LinearLayout   // classificação, qualidade, áudio e gêneros
+    private lateinit var certTv: TextView
+    private lateinit var qualTv: TextView
+    private lateinit var audTv: TextView
+    private lateinit var genreTv: TextView
+    private lateinit var playBtnIcon: ImageView
+    private lateinit var playBtnLabel: TextView
+    private lateinit var playBtn: View
+    private lateinit var nextEpBtn: View
+    private var badgeFor = ""
+    private var lastPausedUi: Boolean? = null
     private lateinit var btnWrap: FrameLayout
     private lateinit var topInfo: LinearLayout
     private lateinit var epPanel: FrameLayout
@@ -428,11 +440,26 @@ class PlayerActivity : Activity() {
         topInfo.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xE0000000.toInt(), 0x00000000))
         topInfo.visibility = View.GONE
         topInfo.orientation = LinearLayout.VERTICAL
-        topInfo.setPadding(Ui.dp(this, 48f), Ui.dp(this, 36f), Ui.dp(this, 48f), 0)
-        infoLabel = Ui.text(this, "VOCÊ ESTÁ ASSISTINDO", 15f, true, 0xFFA3A3AB.toInt())
+        topInfo.setPadding(Ui.dp(this, 48f), Ui.dp(this, 30f), Ui.dp(this, 48f), 0)
+        // seta de voltar (VOLTAR no controle sai do player) e a marca Dnet TV • SÉRIE/FILME
+        val backIv = ImageView(this)
+        backIv.setImageResource(R.drawable.pl_back)
+        backIv.setColorFilter(Color.WHITE)
+        topInfo.addView(backIv, LinearLayout.LayoutParams(Ui.dp(this, 30f), Ui.dp(this, 30f)).apply { bottomMargin = Ui.dp(this@PlayerActivity, 14f) })
+        val brand = LinearLayout(this)
+        brand.orientation = LinearLayout.HORIZONTAL
+        brand.gravity = Gravity.CENTER_VERTICAL
+        val brandLogo = ImageView(this)
+        brandLogo.setImageResource(R.drawable.logo_nav)
+        brandLogo.scaleType = ImageView.ScaleType.FIT_CENTER
+        brand.addView(brandLogo, LinearLayout.LayoutParams(Ui.dp(this, 56f), Ui.dp(this, 33f)))
+        infoLabel = Ui.text(this, "•  SÉRIE", 15f, true, 0xFFD0D0D8.toInt())
         infoLabel.letterSpacing = 0.04f
-        topInfo.addView(infoLabel)
+        infoLabel.setPadding(Ui.dp(this, 8f), 0, 0, 0)
+        brand.addView(infoLabel)
+        topInfo.addView(brand)
         titleTv = Ui.text(this, title, 40f, true, Color.WHITE)
+        titleTv.typeface = android.graphics.Typeface.create(android.graphics.Typeface.SERIF, android.graphics.Typeface.BOLD)
         titleTv.maxLines = 2
         titleTv.setShadowLayer(8f, 0f, 3f, 0x99000000.toInt())
         topInfo.addView(titleTv, LinearLayout.LayoutParams(Ui.dp(this, 760f), Ui.WRAP))
@@ -443,14 +470,32 @@ class PlayerActivity : Activity() {
         titleLogo.maxHeight = Ui.dp(this, 110f)
         titleLogo.visibility = View.GONE
         topInfo.addView(titleLogo, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP))
-        epTv = Ui.text(this, "", 22f, true, Color.WHITE)
+        epTv = Ui.text(this, "", 20f, true, Color.WHITE)
         epTv.setPadding(0, Ui.dp(this, 10f), 0, 0)
         topInfo.addView(epTv, LinearLayout.LayoutParams(Ui.dp(this, 760f), Ui.WRAP))
+        // selos: classificação indicativa, qualidade, áudio e gêneros (só na pausa)
+        fun badge(): TextView {
+            val t = Ui.text(this, "", 13f, true, Color.WHITE)
+            t.setPadding(Ui.dp(this, 8f), Ui.dp(this, 2f), Ui.dp(this, 8f), Ui.dp(this, 2f))
+            t.background = Ui.rect(this, 0x55FFFFFF, 5f)
+            t.visibility = View.GONE
+            return t
+        }
+        badgeRow = LinearLayout(this)
+        badgeRow.orientation = LinearLayout.HORIZONTAL
+        badgeRow.gravity = Gravity.CENTER_VERTICAL
+        certTv = badge(); qualTv = badge(); audTv = badge()
+        genreTv = Ui.text(this, "", 14f, false, 0xFFE0E0E6.toInt())
+        genreTv.visibility = View.GONE
+        for (b in listOf(certTv, qualTv, audTv)) badgeRow.addView(b, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { rightMargin = Ui.dp(this@PlayerActivity, 8f) })
+        badgeRow.addView(genreTv, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { leftMargin = Ui.dp(this@PlayerActivity, 6f) })
+        badgeRow.visibility = View.GONE
+        topInfo.addView(badgeRow, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { topMargin = Ui.dp(this@PlayerActivity, 10f) })
         plotTv = Ui.text(this, "", 17f, false, 0xFFBDBDC5.toInt())
         plotTv.maxLines = 3
         plotTv.setPadding(0, Ui.dp(this, 12f), 0, 0)
         topInfo.addView(plotTv, LinearLayout.LayoutParams(Ui.dp(this, 640f), Ui.WRAP))
-        controls.addView(topInfo, FrameLayout.LayoutParams(Ui.MATCH, Ui.dp(this, 340f), Gravity.TOP))
+        controls.addView(topInfo, FrameLayout.LayoutParams(Ui.MATCH, Ui.dp(this, 440f), Gravity.TOP))
 
         val bottom = LinearLayout(this)
         bottom.orientation = LinearLayout.VERTICAL
@@ -483,27 +528,44 @@ class PlayerActivity : Activity() {
         row.addView(durTv)
         bottom.addView(row)
 
-        // botões: proporção da tela, áudio e legendas, qualidade, episódios  (▼ entra nos botões)
+        // botões (sempre visíveis com os controles; ▼ passa o foco para eles):
+        // ⟲10  pausar  ⟳10  |  áudio  legendas  episódios  próximo episódio  opções da tela e qualidade
         btnWrap = FrameLayout(this)
         btnWrap.visibility = View.GONE
         btnRow = LinearLayout(this)
         btnRow.orientation = LinearLayout.HORIZONTAL
-        btnRow.gravity = Gravity.CENTER
-        btnRow.addView(playerBtn(R.drawable.si_grid, "Proporção da tela") { showMenu("Proporção da tela", aspectMenu()) })
-        btnRow.addView(playerBtn(R.drawable.si_cc, "Áudio e legendas") {
-            showMenu("Áudio e legendas", listOf(
-                Pair("Áudio", { showMenu("Áudio", audioMenu()) }),
-                Pair("Legendas", { showMenu("Legendas", subtitleMenu()) })
-            ))
-        })
-        btnRow.addView(playerBtn(R.drawable.si_settings, "Qualidade") { showMenu("Qualidade", videoMenu()) })
+        btnRow.gravity = Gravity.CENTER_VERTICAL
+        fun gap() = View(this).also { btnRow.addView(it, LinearLayout.LayoutParams(0, 1, 1f)) }
+        btnRow.addView(seekBtn(false) { seek(-10_000) })
+        playBtn = playerBtn(R.drawable.pl_pause, "Pausar") { togglePlay() }
+        playBtnIcon = (playBtn as LinearLayout).getChildAt(0) as ImageView
+        playBtnLabel = (playBtn as LinearLayout).getChildAt(1) as TextView
+        btnRow.addView(playBtn)
+        btnRow.addView(seekBtn(true) { seek(10_000) })
+        gap()
+        btnRow.addView(playerBtn(R.drawable.pl_audio, "Áudio") { showMenu("Áudio", audioMenu()) })
+        gap()
+        btnRow.addView(playerBtn(R.drawable.si_cc, "Legendas") { showMenu("Legendas", subtitleMenu()) })
         epBtn = playerBtn(R.drawable.si_list, "Episódios") { showEpisodePanel() }
         epBtn.visibility = if (kind == K_SERIES && Session.queue.isNotEmpty()) View.VISIBLE else View.GONE
+        gap()
         btnRow.addView(epBtn)
-        btnWrap.addView(btnRow, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.CENTER))
+        nextEpBtn = playerBtn(R.drawable.pl_next, "Próximo episódio") { playNext() }
+        nextEpBtn.visibility = if (kind == K_SERIES && nextEpisode() != null) View.VISIBLE else View.GONE
+        gap()
+        btnRow.addView(nextEpBtn)
+        gap()
+        btnRow.addView(playerBtn(R.drawable.si_settings, "Opções da tela e qualidade") {
+            showMenu("Opções da tela e qualidade", listOf(
+                Pair("Proporção da tela", { showMenu("Proporção da tela", aspectMenu()) }),
+                Pair("Qualidade", { showMenu("Qualidade", videoMenu()) })
+            ))
+        })
+        btnWrap.addView(btnRow, FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP, Gravity.CENTER))
         bottom.addView(btnWrap, LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP).apply { topMargin = Ui.dp(this@PlayerActivity, 6f) })
         val hint = Ui.text(this, "◀ ▶ voltam/avançam 10s     OK pausa     ▼ ▼ opções da tela, áudio e qualidade", 12f, false, 0xFF8E8E96.toInt())
         pausedTv = Ui.text(this, "Pausado", 15f, false, 0xFFA3A3AB.toInt())
+        pausedTv.visibility = View.GONE
         val infoRow = FrameLayout(this)
         infoRow.setPadding(0, Ui.dp(this, 8f), 0, 0)
         infoRow.addView(hint, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.CENTER))
@@ -529,6 +591,13 @@ class PlayerActivity : Activity() {
         controls.addView(pauseTag, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.BOTTOM or Gravity.START).apply {
             setMargins(Ui.dp(this@PlayerActivity, 48f), 0, 0, Ui.dp(this@PlayerActivity, 118f))
         })
+        // ícone grande de pausa no meio (só aparece pausado)
+        centerPause = ImageView(this)
+        centerPause.setImageResource(R.drawable.pl_pause)
+        centerPause.setColorFilter(Color.WHITE)
+        centerPause.alpha = 0.95f
+        centerPause.visibility = View.GONE
+        controls.addView(centerPause, FrameLayout.LayoutParams(Ui.dp(this, 72f), Ui.dp(this, 72f), Gravity.CENTER))
         controls.visibility = View.GONE
         root.addView(controls, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
         fillInfo()
@@ -1286,7 +1355,7 @@ class PlayerActivity : Activity() {
 
     // ---------- barra de controle ----------
     private fun updateControls(p: ExoPlayer) {
-        pausedTv.visibility = if (!p.playWhenReady) View.VISIBLE else View.INVISIBLE
+        updatePlayBtn(!p.playWhenReady)
         val pos = p.currentPosition
         val dur = p.duration
         curTv.text = Ui.fmtTime(pos)
@@ -1303,8 +1372,72 @@ class PlayerActivity : Activity() {
         val p = player ?: return
         updateControls(p)
         controls.visibility = View.VISIBLE
+        updateOverlayMode()
         ui.removeCallbacks(hideControls)
         ui.postDelayed(hideControls, 4000)
+    }
+
+    /** Botão de pausa: ícone e texto acompanham o estado (Pausar / Pausado). */
+    private fun updatePlayBtn(paused: Boolean) {
+        if (!this::playBtnLabel.isInitialized || lastPausedUi == paused) return
+        lastPausedUi = paused
+        playBtnIcon.setImageResource(if (paused) R.drawable.pl_play else R.drawable.pl_pause)
+        playBtnLabel.text = if (paused) "Pausado" else "Pausar"
+    }
+
+    /**
+     * Tela de controle no estilo "Netflix": tocando = marca, nome e episódio no alto + barra e botões embaixo;
+     * pausado = o mesmo + selos, sinopse completa e o ícone de pausa grande no meio.
+     */
+    private fun updateOverlayMode() {
+        if (!this::topInfo.isInitialized) return
+        val live = kind == K_LIVE
+        val paused = player?.playWhenReady == false
+        topInfo.visibility = if (live) View.GONE else View.VISIBLE
+        btnWrap.visibility = if (live) View.GONE else View.VISIBLE
+        val showPlot = paused && plotTv.text.isNotEmpty()
+        plotTv.visibility = if (showPlot) View.VISIBLE else View.GONE
+        badgeRow.visibility = if (paused && !live) View.VISIBLE else View.GONE
+        centerPause.visibility = if (paused && !live) View.VISIBLE else View.GONE
+        if (paused && !live) fillBadges()
+    }
+
+    /** Classificação, qualidade, áudio e gêneros (TMDB + o que está tocando agora). */
+    private fun fillBadges() {
+        val name = if (kind == K_SERIES) Session.queueTitle.ifEmpty { title } else title
+        val k = if (kind == K_SERIES) K_SERIES else K_MOVIE
+        val ti = Tmdb.peekInfo(this, name, k)
+        if (ti == null && badgeFor != name) {
+            badgeFor = name
+            Tmdb.info(this, name, k, 1) { if (!isFinishing && !isDestroyed) fillBadges() }
+        }
+        certTv.text = ti?.cert ?: ""
+        certTv.visibility = if (certTv.text.isEmpty()) View.GONE else View.VISIBLE
+        qualTv.text = when {
+            vidH >= 2000 || vidW >= 3500 -> "4K"
+            vidH >= 1000 || vidW >= 1800 -> "FHD"
+            vidH >= 700 || vidW >= 1200 -> "HD"
+            vidH > 0 -> "SD"
+            else -> ""
+        }
+        qualTv.visibility = if (qualTv.text.isEmpty()) View.GONE else View.VISIBLE
+        var ch = 0
+        val t = player?.currentTracks
+        if (t != null) for (g in t.groups) {
+            if (g.type != C.TRACK_TYPE_AUDIO) continue
+            for (i in 0 until g.length) if (g.isTrackSelected(i)) ch = maxOf(ch, g.getTrackFormat(i).channelCount)
+        }
+        audTv.text = when {
+            ch >= 8 -> "7.1"
+            ch >= 6 -> "5.1"
+            ch == 2 -> "2.0"
+            ch == 1 -> "1.0"
+            else -> ""
+        }
+        audTv.visibility = if (audTv.text.isEmpty()) View.GONE else View.VISIBLE
+        val gtxt = ti?.genres ?: ""
+        genreTv.text = gtxt
+        genreTv.visibility = if (gtxt.isEmpty()) View.GONE else View.VISIBLE
     }
 
     private fun flashHint(t: String) {
@@ -1330,9 +1463,8 @@ class PlayerActivity : Activity() {
         if (p.isPlaying) {
             p.pause()
             flashHint("❚❚  Pausado")
-            showPauseTag()
             ui.removeCallbacks(pauseInfoRun)
-            ui.postDelayed(pauseInfoRun, 10_000)
+            showPauseInfo()   // a tela de pausa já abre completa: título, episódio, selos, sinopse e ícone de pausa
         } else {
             p.play()
             flashHint("▶  Reproduzindo")
@@ -1358,16 +1490,15 @@ class PlayerActivity : Activity() {
         fillInfo()
         updateControls(p)
         controls.visibility = View.VISIBLE
-        topInfo.alpha = 0f
-        topInfo.visibility = View.VISIBLE
-        topInfo.animate().alpha(1f).setDuration(350).start()
+        updateOverlayMode()
+        ui.removeCallbacks(hideControls)
     }
 
     private fun hidePauseInfo() {
         ui.removeCallbacks(pauseInfoRun)
         topInfo.animate().cancel()
-        topInfo.visibility = View.GONE
         pauseTag.visibility = View.GONE
+        updateOverlayMode()
     }
 
     // ---------- próximo episódio ----------
@@ -1908,21 +2039,41 @@ class PlayerActivity : Activity() {
         return b
     }
 
+    /** Botão redondo "⟲10" / "⟳10" (mesmo foco dos outros botões). */
+    private fun seekBtn(forward: Boolean, act: () -> Unit): FrameLayout {
+        val b = FrameLayout(this)
+        b.isFocusable = true
+        b.isClickable = true
+        b.background = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), Ui.rect(this@PlayerActivity, 0x44FFFFFF, 24f, Color.WHITE))
+            addState(intArrayOf(), Ui.rect(this@PlayerActivity, Color.TRANSPARENT, 24f))
+        }
+        val ic = ImageView(this)
+        ic.setImageResource(R.drawable.pl_replay)
+        ic.setColorFilter(Color.WHITE)
+        if (forward) ic.scaleX = -1f
+        b.addView(ic, FrameLayout.LayoutParams(Ui.dp(this, 32f), Ui.dp(this, 32f), Gravity.CENTER))
+        val n = Ui.text(this, "10", 9f, true, Color.WHITE)
+        n.gravity = Gravity.CENTER
+        b.addView(n, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.CENTER).apply { topMargin = Ui.dp(this@PlayerActivity, 2f) })
+        b.setOnClickListener { act() }
+        b.layoutParams = LinearLayout.LayoutParams(Ui.dp(this, 52f), Ui.dp(this, 48f)).apply {
+            setMargins(Ui.dp(this@PlayerActivity, 6f), 0, Ui.dp(this@PlayerActivity, 6f), 0)
+        }
+        return b
+    }
+
     private fun enterButtons() {
         if (kind == K_LIVE) return
         showControls()
         btnWrap.visibility = View.VISIBLE
         btnMode = true
         ui.removeCallbacks(hideControls)
-        for (i in 0 until btnRow.childCount) {
-            val v = btnRow.getChildAt(i)
-            if (v.visibility == View.VISIBLE) { v.requestFocus(); break }
-        }
+        playBtn.requestFocus()   // o foco começa em Pausar (◀ ▶ andam pelos botões)
     }
 
     private fun exitButtons() {
         btnMode = false
-        btnWrap.visibility = View.GONE
         controls.clearFocus()
         view.requestFocus()
         showControls()
@@ -1957,7 +2108,7 @@ class PlayerActivity : Activity() {
             titleTv.text = Session.queueTitle.ifEmpty { title }
             val e = Session.queue.firstOrNull { it.key == key }
             if (e != null) {
-                ep = "T" + e.season + ":E" + e.num + (if (e.title.isNotBlank()) "  \"" + e.title + "\"" else "")
+                ep = "T" + e.season + ":E" + e.num + (if (e.title.isNotBlank()) "  •  " + e.title else "")
                 plot = e.plot
             }
         } else {
@@ -1969,7 +2120,10 @@ class PlayerActivity : Activity() {
         epTv.visibility = if (ep.isEmpty()) View.GONE else View.VISIBLE
         plotTv.text = plot
         plotTv.visibility = if (plot.isEmpty()) View.GONE else View.VISIBLE
+        infoLabel.text = if (kind == K_SERIES) "•  SÉRIE" else "•  FILME"
         infoLabel.visibility = if (kind == K_LIVE) View.GONE else View.VISIBLE
+        if (this::nextEpBtn.isInitialized) nextEpBtn.visibility = if (kind == K_SERIES && nextEpisode() != null) View.VISIBLE else View.GONE
+        if (this::epBtn.isInitialized) epBtn.visibility = if (kind == K_SERIES && Session.queue.isNotEmpty()) View.VISIBLE else View.GONE
     }
 
     /** Lista de episódios da temporada que está tocando (OK troca de episódio). */

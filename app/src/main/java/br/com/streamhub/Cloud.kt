@@ -89,7 +89,10 @@ object Cloud {
     /** Sai da conta neste aparelho. Os dados locais ficam (a nuvem não é apagada). */
     fun signOut(c: Context) {
         Net.ui.removeCallbacks(pushRunnable)
-        prefs(c).edit().clear().apply()
+        pushPending = false
+        val last = prefs(c).getString("uid", "").orEmpty()
+        // guarda só QUEM era a conta, para não misturar os dados dela com os de outra conta que entrar depois
+        prefs(c).edit().clear().putString("last_uid", last).apply()
     }
 
     // ---------- HTTP ----------
@@ -156,8 +159,11 @@ object Cloud {
                 val r = http("POST", "$AUTH:$op?key=$FIREBASE_API_KEY", body)
                 if (r.code in 200..299) {
                     val newUid = JSONObject(r.body).optString("localId")
-                    // outra conta entrando neste aparelho: o "ainda não sincronizado" começa do zero
-                    if (prefs(app).getString("uid", "") != newUid) prefs(app).edit().remove("last_remote").remove("dirty").apply()
+                    val lastUid = prefs(app).getString("last_uid", "").orEmpty()
+                    // OUTRA conta entrando neste aparelho: limpa os dados locais da conta anterior (senão os perfis dela vazariam para esta)
+                    if (lastUid.isNotEmpty() && lastUid != newUid) Store.clearUserState(app)
+                    // "ainda não sincronizado" começa do zero para esta sessão
+                    prefs(app).edit().remove("last_remote").remove("dirty").putString("last_uid", newUid).apply()
                     saveSession(app, JSONObject(r.body), email)
                     null
                 } else friendly(r)
@@ -205,6 +211,8 @@ object Cloud {
     private var appCtx: Context? = null
     private var lastPullAt = 0L
     @Volatile private var pushPending = false
+    /** Contador de mudanças locais: se mudar DURANTE um envio, o "pendente" não é apagado (nada se perde). */
+    private val changeSeq = java.util.concurrent.atomic.AtomicLong()
 
     /** Resultado de uma sincronização: [error] != null = não deu certo (mensagem em português). */
     class SyncResult(val changed: Boolean, val error: String?, val profiles: Int = 0)
@@ -220,6 +228,7 @@ object Cloud {
         val app = c.applicationContext
         if (!loggedIn(app) || !configured) return
         appCtx = app
+        changeSeq.incrementAndGet()
         prefs(app).edit().putBoolean("dirty", true).apply()
         // não reinicia a contagem a cada mudança (o progresso do filme muda toda hora): envia no máximo a cada PUSH_DELAY_MS
         if (pushPending) return
@@ -270,6 +279,7 @@ object Cloud {
                 if (!loggedIn(c)) "Sua sessão expirou. Entre na conta de novo." else "Sem conexão com a internet. Tente de novo.")
             val uid = prefs(c).getString("uid", "").orEmpty()
             val p = prefs(c)
+            val seq0 = changeSeq.get()   // antes de ler os dados locais
             val r = try { http("GET", docUrl(uid), null, tok) } catch (e: Exception) { return SyncResult(false, netMsg(e)) }
             var changedLocal = false
             val dirty = p.getBoolean("dirty", false)
@@ -277,7 +287,7 @@ object Cloud {
             if (r.code == 404) {
                 // conta nova (nada na nuvem ainda): sobe tudo o que existe neste aparelho
                 val st = Store.exportState(c)
-                val err = try { push(c, uid, tok, st) } catch (e: Exception) { netMsg(e) }
+                val err = try { push(c, uid, tok, st, seq0) } catch (e: Exception) { netMsg(e) }
                 return SyncResult(false, err, countLists(st))
             }
             if (r.code !in 200..299) return SyncResult(false, friendly(r))
@@ -297,7 +307,7 @@ object Cloud {
                 dirty && lastRemote > 0L && remoteAt <= lastRemote -> {
                     val st = Store.exportState(c)
                     profiles = countLists(st)
-                    err = try { push(c, uid, tok, st) } catch (e: Exception) { netMsg(e) }
+                    err = try { push(c, uid, tok, st, seq0) } catch (e: Exception) { netMsg(e) }
                 }
                 // pendente aqui e a nuvem também mudou (ou 1º login neste aparelho): junta os dois e envia
                 dirty || lastRemote == 0L -> {
@@ -305,7 +315,7 @@ object Cloud {
                     val merged = merge(local, remoteData)
                     Store.importState(c, merged)
                     profiles = countLists(merged)
-                    err = try { push(c, uid, tok, merged) } catch (e: Exception) { netMsg(e) }
+                    err = try { push(c, uid, tok, merged, seq0) } catch (e: Exception) { netMsg(e) }
                     changedLocal = true
                 }
                 else -> p.edit().putLong("last_sync_at", System.currentTimeMillis()).apply()
@@ -315,7 +325,7 @@ object Cloud {
     }
 
     /** Envia o estado para a nuvem. Devolve null se deu certo, senão a mensagem de erro. */
-    private fun push(c: Context, uid: String, tok: String, state: JSONObject): String? {
+    private fun push(c: Context, uid: String, tok: String, state: JSONObject, seq: Long): String? {
         val now = System.currentTimeMillis()
         val body = JSONObject().put("fields", JSONObject()
             .put("data", JSONObject().put("stringValue", state.toString()))
@@ -323,7 +333,9 @@ object Cloud {
             .put("email", JSONObject().put("stringValue", email(c)))).toString()
         val r = http("PATCH", docUrl(uid), body, tok)
         if (r.code in 200..299) {
-            prefs(c).edit().putBoolean("dirty", false).putLong("last_remote", now).putLong("last_sync_at", now).apply()
+            val e = prefs(c).edit().putLong("last_remote", now).putLong("last_sync_at", now)
+            if (changeSeq.get() == seq) e.putBoolean("dirty", false)   // mudou algo durante o envio? continua pendente
+            e.apply()
             return null
         }
         return friendly(r)
@@ -415,6 +427,15 @@ object Cloud {
             }
         }
         out.put("series_done", sd)
+
+        // modo sono por perfil: local por cima da nuvem
+        val sl = JSONObject()
+        for (src in listOf(remote, local)) {
+            val o = src.optJSONObject("sleep") ?: continue
+            val ks = o.keys()
+            while (ks.hasNext()) { val k = ks.next(); sl.put(k, o.opt(k)) }
+        }
+        out.put("sleep", sl)
 
         // controle dos pais: o que já estiver ligado na nuvem vale
         val rp = remote.has("parental")

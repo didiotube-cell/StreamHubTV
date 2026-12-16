@@ -168,6 +168,7 @@ object Store {
     fun sleepMin(c: Context, profile: String): Int = p(c).getInt("sleep_min_$profile", 60)
     fun setSleep(c: Context, profile: String, on: Boolean, minutes: Int) {
         p(c).edit().putBoolean("sleep_on_$profile", on).putInt("sleep_min_$profile", minutes).apply()
+        Cloud.changed(c)
     }
 
     /** Anti-travas do player (canais, filmes e séries): buffer maior, qualidade limitada e reforço automático. Já vem ligado. */
@@ -226,9 +227,28 @@ object Store {
             }
         }
         o.put("series_done", sd)
+        val sl = JSONObject()
+        for ((k, v) in p(c).all) {
+            if (k.startsWith("sleep_on_") && v is Boolean) {
+                val id = k.removePrefix("sleep_on_")
+                sl.put(id, JSONObject().put("on", v).put("min", sleepMin(c, id)))
+            }
+        }
+        o.put("sleep", sl)
         o.put("parental", parentalOn(c))
         o.put("pin", pin(c))
         return o
+    }
+
+    /** Apaga os dados do usuário neste aparelho (perfis, Minha lista, histórico, avaliações...). Usado quando OUTRA conta entra. */
+    fun clearUserState(c: Context) {
+        val e = p(c).edit()
+        for (k in p(c).all.keys) {
+            if (k == "lists" || k == "active" || k == "favs" || k == "hist" || k == "ratings" || k == "watched" ||
+                k.startsWith("series_done_") || k.startsWith("sleep_on_") || k.startsWith("sleep_min_")) e.remove(k)
+        }
+        e.remove("parental").remove("pin")
+        e.apply()
     }
 
     /** Grava o que veio da nuvem (não marca "pendente": não é uma mudança do usuário). */
@@ -245,6 +265,14 @@ object Store {
                 val k = ks.next()
                 val a = sd.optJSONArray(k) ?: continue
                 e.putStringSet("series_done_$k", HashSet<String>().apply { for (i in 0 until a.length()) add(a.optString(i)) })
+            }
+        }
+        o.optJSONObject("sleep")?.let { sl ->
+            val ks = sl.keys()
+            while (ks.hasNext()) {
+                val k = ks.next()
+                val x = sl.optJSONObject(k) ?: continue
+                e.putBoolean("sleep_on_$k", x.optBoolean("on")).putInt("sleep_min_$k", x.optInt("min", 60))
             }
         }
         if (o.has("parental")) e.putBoolean("parental", o.optBoolean("parental"))

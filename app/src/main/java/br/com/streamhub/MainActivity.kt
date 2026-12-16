@@ -573,6 +573,9 @@ class MainActivity : Activity(), PageHost {
     }
 
     // ---------- escolha de perfil (lista vertical, com prévia do que você estava vendo) ----------
+    /** Máximo de lugares na tela de perfis (contando o botão "+"). */
+    private val MAX_PROFILES = 3
+
     private fun showProfiles() {
         homeShown = false
         preview.stop()
@@ -615,7 +618,6 @@ class MainActivity : Activity(), PageHost {
         bgCol.addView(bgLogo, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { gravity = Gravity.END })
         bgCol.addView(bgTitle, LinearLayout.LayoutParams(Ui.dp(this, 420f), Ui.WRAP))
         bgCol.addView(bgMeta)
-        bgCol.addView(bgPlot, LinearLayout.LayoutParams(Ui.dp(this, 420f), Ui.WRAP).apply { topMargin = Ui.dp(this@MainActivity, 6f) })
         bgCol.addView(bgSub, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { topMargin = Ui.dp(this@MainActivity, 8f) })
         frame.addView(bgCol, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.BOTTOM or Gravity.END).apply {
             setMargins(0, 0, Ui.dp(this@MainActivity, 36f), Ui.dp(this@MainActivity, 32f))
@@ -628,7 +630,8 @@ class MainActivity : Activity(), PageHost {
         logoTop.setImageResource(R.drawable.logo_nav)
         logoTop.scaleType = ImageView.ScaleType.FIT_START
         logoTop.adjustViewBounds = true
-        col.addView(logoTop, LinearLayout.LayoutParams(Ui.WRAP, Ui.dp(this, 74f)))
+        val alignX = Ui.dp(this, 42f)   // mesma margem esquerda dos avatares (lápis 36 + 6): logo, título e conta ficam alinhados
+        col.addView(logoTop, LinearLayout.LayoutParams(Ui.WRAP, Ui.dp(this, 74f)).apply { leftMargin = alignX })
         // canto superior direito: até quando o acesso ao app vale
         val lic = License.entry(this)
         if (lic != null) {
@@ -661,7 +664,7 @@ class MainActivity : Activity(), PageHost {
         }
         val sub = Ui.text(this, "Escolha um perfil", 13f, false, Color.WHITE)
         sub.setPadding(0, Ui.dp(this, 2f), 0, Ui.dp(this, 14f))
-        col.addView(sub)
+        col.addView(sub, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { leftMargin = alignX })
         val sc = ScrollView(this)
         sc.isVerticalScrollBarEnabled = false
         val list = LinearLayout(this)
@@ -670,17 +673,38 @@ class MainActivity : Activity(), PageHost {
         sc.addView(list)
         col.addView(sc, LinearLayout.LayoutParams(Ui.WRAP, 0, 1f))
         if (Cloud.configured) {
-            val acct = glassBtn(if (Cloud.loggedIn(this)) "Conta: " + Cloud.email(this) else "Entrar na conta") { showAccount() }
-            acct.textSize = 14f
+            // canto inferior esquerdo: estado da conta, visual limpo (ponto verde + texto; o e-mail pequeno embaixo)
+            val loggedIn = Cloud.loggedIn(this)
+            val acct = LinearLayout(this)
+            acct.orientation = LinearLayout.HORIZONTAL
             acct.gravity = Gravity.CENTER_VERTICAL
-            col.addView(acct, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { bottomMargin = Ui.dp(this@MainActivity, 18f) })
+            acct.isFocusable = true
+            acct.isClickable = true
+            acct.setPadding(Ui.dp(this, 14f), Ui.dp(this, 8f), Ui.dp(this, 18f), Ui.dp(this, 8f))
+            fun acctBg(f: Boolean) = Ui.rect(this, if (f) 0x33FFFFFF else 0x14FFFFFF, 18f, if (f) Color.WHITE else 0x22FFFFFF)
+            acct.background = acctBg(false)
+            val dot = View(this)
+            dot.background = Ui.rect(this, if (loggedIn) 0xFF4ADE80.toInt() else 0xFF8A93A8.toInt(), 5f)
+            acct.addView(dot, LinearLayout.LayoutParams(Ui.dp(this, 10f), Ui.dp(this, 10f)).apply { rightMargin = Ui.dp(this@MainActivity, 10f) })
+            val at = LinearLayout(this)
+            at.orientation = LinearLayout.VERTICAL
+            val synced = loggedIn && Cloud.lastSync(this) > 0L
+            at.addView(Ui.text(this, if (!loggedIn) "Entrar na conta" else if (synced) "Conta sincronizada" else "Conta conectada", 14f, true, Color.WHITE))
+            if (loggedIn) at.addView(Ui.text(this, Cloud.email(this), 11f, false, 0xFF9AA2B5.toInt()))
+            acct.addView(at)
+            acct.setOnFocusChangeListener { _, f -> acct.background = acctBg(f) }
+            acct.setOnClickListener { showAccount() }
+            col.addView(acct, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply {
+                leftMargin = Ui.dp(this@MainActivity, 36f); bottomMargin = Ui.dp(this@MainActivity, 22f)
+            })
         }
 
         var focusRow: View? = null
         val act = Store.active(this)
         val all = ArrayList<ListInfo?>()
-        all.addAll(lists)
-        all.add(null)
+        // no máximo 3 lugares, contando o "+": com menos de 3 perfis o último lugar é o botão de adicionar
+        all.addAll(lists.take(MAX_PROFILES))
+        if (lists.size < MAX_PROFILES) all.add(null)
         for (info in all) {
             val rowV = LinearLayout(this)
             rowV.orientation = LinearLayout.HORIZONTAL
@@ -702,7 +726,7 @@ class MainActivity : Activity(), PageHost {
             val tv = TextView(this)
             tv.text = if (info == null) "+" else ""
             tv.gravity = Gravity.CENTER
-            tv.textSize = 20f
+            tv.textSize = 30f
             tv.typeface = android.graphics.Typeface.DEFAULT_BOLD
             tv.setTextColor(Color.WHITE)
             tv.background = if (info == null) Ui.rect(this, 0xFF2A2A30.toInt(), 8f) else AvatarDrawable(avIdx)
@@ -723,22 +747,17 @@ class MainActivity : Activity(), PageHost {
             }
             av.isFocusable = true
             av.isClickable = true
-            val small = Ui.dp(this, 44f)
-            val big = Ui.dp(this, 78f)
-            rowV.addView(av, LinearLayout.LayoutParams(small, small).apply { leftMargin = Ui.dp(this@MainActivity, 6f) })
+            val tile = Ui.dp(this, 72f)   // todos os perfis (e o "+") têm exatamente o mesmo tamanho; o foco só muda borda e brilho
+            rowV.addView(av, LinearLayout.LayoutParams(tile, tile).apply { leftMargin = Ui.dp(this@MainActivity, 6f) })
             val nm = Ui.text(this, info?.name ?: "Adicionar perfil", 24f, true, Color.WHITE)
-            nm.visibility = View.GONE
+            nm.alpha = 0.65f
             nm.setPadding(Ui.dp(this, 16f), 0, 0, 0)
             rowV.addView(nm)
 
             fun grow(on: Boolean) {
-                val lp = av.layoutParams
-                lp.width = if (on) big else small
-                lp.height = if (on) big else small
-                av.layoutParams = lp
-                nm.visibility = if (on) View.VISIBLE else View.GONE
                 av.foreground = Ui.rect(this, Color.TRANSPARENT, 8f, if (on) Color.WHITE else 0)
-                if (!on) tv.alpha = 0.6f else tv.alpha = 1f
+                tv.alpha = if (on) 1f else 0.6f
+                nm.alpha = if (on) 1f else 0.65f
             }
             tv.alpha = 0.6f
             av.setOnFocusChangeListener { _, f ->
@@ -767,7 +786,6 @@ class MainActivity : Activity(), PageHost {
                         fun showInfo(t: TmdbInfo?) {
                             bgTitle.text = (t?.title ?: "").ifEmpty { tk }
                             bgMeta.text = if (t == null) "" else t.meta() + (if (t.cert.isNotEmpty()) "  •  " + t.cert else "")
-                            bgPlot.text = t?.plot ?: ""
                         }
                         val tip = Tmdb.peekInfo(this, tk, h.kind)
                         if (tip != null) showInfo(tip)
@@ -1190,6 +1208,11 @@ class MainActivity : Activity(), PageHost {
 
     // ---------- criar perfil ----------
     private fun showAddList(canCancel: Boolean, first: Boolean) {
+        if (!first && Store.lists(this).size >= MAX_PROFILES) {
+            toast("Limite de " + MAX_PROFILES + " perfis. Remova um perfil para criar outro.")
+            if (!homeShown) showProfiles()
+            return
+        }
         homeShown = false
         // tela = rolagem (conteúdo) + barra de botões FIXA embaixo, para o Conectar/Cancelar nunca sumir
         val outer = LinearLayout(this)

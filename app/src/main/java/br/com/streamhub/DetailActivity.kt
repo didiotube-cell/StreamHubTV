@@ -850,6 +850,7 @@ class DetailActivity : Activity() {
         super.onPause()
         LicenseGuard.stop(this)
         preview.stop()
+        Cloud.flush(this)   // envia avaliações/favoritos/assistidos pendentes para a conta
     }
 
     override fun onResume() {

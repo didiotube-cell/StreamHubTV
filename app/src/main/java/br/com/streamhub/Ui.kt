@@ -452,12 +452,29 @@ class TopNav(
         view.setPadding(Ui.dp(c, 40f), Ui.dp(c, 8f), Ui.dp(c, 32f), Ui.dp(c, 12f))
         view.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xD9000000.toInt(), 0x00000000))
 
-        // marca do app (canto esquerdo)
-        val brand = ImageView(c)
-        brand.setImageResource(R.drawable.logo_nav)
-        brand.scaleType = ImageView.ScaleType.FIT_CENTER
-        brand.adjustViewBounds = true
-        view.addView(brand, LinearLayout.LayoutParams(Ui.WRAP, Ui.dp(c, 38f)).apply { rightMargin = Ui.dp(c, 22f) })
+        // perfil com a setinha (canto ESQUERDO)
+        val info = Session.info
+        val prof = FrameLayout(c)
+        val av = Ui.avatar(c, info?.avatar ?: 0, 34f)
+        prof.addView(av, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        val photo = info?.photo ?: ""
+        if (photo.isNotEmpty()) {
+            val iv = ImageView(c)
+            iv.scaleType = ImageView.ScaleType.CENTER_CROP
+            iv.load(photo) { size(160, 160); crossfade(false) }   // mesmo tamanho da tela de perfis: sai da memória, sem baixar/decodificar de novo
+            prof.addView(iv, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        }
+        prof.isFocusable = true
+        prof.isClickable = true
+        prof.setOnFocusChangeListener { _, f -> prof.foreground = Ui.rect(c, Color.TRANSPARENT, 8f, if (f) Color.WHITE else 0) }
+        prof.setOnClickListener { onProfile() }
+        view.addView(prof, LinearLayout.LayoutParams(Ui.dp(c, 34f), Ui.dp(c, 34f)))
+        val caret = TextView(c)
+        caret.text = "▾"
+        caret.textSize = 16f
+        caret.setTextColor(Color.WHITE)
+        caret.setPadding(Ui.dp(c, 6f), 0, 0, 0)
+        view.addView(caret, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { rightMargin = Ui.dp(c, 24f) })
 
         for (id in intArrayOf(5, 0, 3, 2, 1, 4)) {
             val v: View
@@ -521,29 +538,14 @@ class TopNav(
         refreshBtn = rb
         view.addView(rb, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { rightMargin = Ui.dp(c, 16f) })
 
-        // perfil com a setinha (canto direito)
-        val info = Session.info
-        val prof = FrameLayout(c)
-        val av = Ui.avatar(c, info?.avatar ?: 0, 34f)
-        prof.addView(av, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
-        val photo = info?.photo ?: ""
-        if (photo.isNotEmpty()) {
-            val iv = ImageView(c)
-            iv.scaleType = ImageView.ScaleType.CENTER_CROP
-            iv.load(photo) { size(160, 160); crossfade(false) }   // mesmo tamanho da tela de perfis: sai da memória, sem baixar/decodificar de novo
-            prof.addView(iv, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
-        }
-        prof.isFocusable = true
-        prof.isClickable = true
-        prof.setOnFocusChangeListener { _, f -> prof.foreground = Ui.rect(c, Color.TRANSPARENT, 8f, if (f) Color.WHITE else 0) }
-        prof.setOnClickListener { onProfile() }
-        view.addView(prof, LinearLayout.LayoutParams(Ui.dp(c, 34f), Ui.dp(c, 34f)))
-        val caret = TextView(c)
-        caret.text = "▾"
-        caret.textSize = 16f
-        caret.setTextColor(Color.WHITE)
-        caret.setPadding(Ui.dp(c, 6f), 0, 0, 0)
-        view.addView(caret)
+
+        // marca do app (canto DIREITO)
+        val brand = ImageView(c)
+        brand.setImageResource(R.drawable.logo_nav)
+        brand.scaleType = ImageView.ScaleType.FIT_CENTER
+        brand.adjustViewBounds = true
+        view.addView(brand, LinearLayout.LayoutParams(Ui.WRAP, Ui.dp(c, 38f)).apply { leftMargin = Ui.dp(c, 6f) })
+
         refresh()
     }
 
