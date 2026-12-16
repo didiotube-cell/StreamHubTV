@@ -1394,7 +1394,7 @@ class PlayerActivity : Activity() {
         val paused = player?.playWhenReady == false
         val big = paused && pauseInfoOn && !live
         topInfo.visibility = if (big) View.VISIBLE else View.GONE
-        btnWrap.visibility = if (btnMode && !live) View.VISIBLE else View.GONE   // opções embaixo: só com ▼
+        btnWrap.visibility = if (live) View.GONE else View.VISIBLE   // opções (áudio, legendas, episódios, próximo...) sempre junto dos controles
         val showPlot = big && plotTv.text.isNotEmpty()
         plotTv.visibility = if (showPlot) View.VISIBLE else View.GONE
         badgeRow.visibility = if (big) View.VISIBLE else View.GONE
@@ -2084,7 +2084,6 @@ class PlayerActivity : Activity() {
 
     private fun exitButtons() {
         btnMode = false
-        btnWrap.visibility = View.GONE
         controls.clearFocus()
         view.requestFocus()
         showControls()

@@ -231,10 +231,11 @@ class MainActivity : Activity(), PageHost {
             }
         }
 
+        val GOLD = 0xFFC9A24B.toInt()
+        val GOLD_L = 0xFFEBCB8B.toInt()
         val sc = ScrollView(this)
         sc.isFillViewport = true
         sc.isVerticalScrollBarEnabled = false
-        sc.setBackgroundColor(0xFF0B0B0F.toInt())
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
         col.gravity = Gravity.CENTER_HORIZONTAL
@@ -245,69 +246,133 @@ class MainActivity : Activity(), PageHost {
         val logo = ImageView(this)
         logo.setImageResource(R.drawable.logo_nav)
         logo.scaleType = ImageView.ScaleType.FIT_CENTER
-        col.addView(logo, LinearLayout.LayoutParams(Ui.dp(this, 190f), Ui.dp(this, 111f)))
+        col.addView(logo, LinearLayout.LayoutParams(Ui.dp(this, 170f), Ui.dp(this, 90f)))
+        // selo (pílula) com o estado
+        val pill = Ui.text(this, "⚠  " + title, 12f, true, GOLD_L)
+        pill.setPadding(Ui.dp(this, 14f), Ui.dp(this, 5f), Ui.dp(this, 14f), Ui.dp(this, 5f))
+        pill.background = Ui.rect(this, 0x33C9A24B, 16f, 0x88C9A24B.toInt())
+        col.addView(pill, gap(10f))
         val t = Ui.text(this, title, 26f, true, Color.WHITE)
         t.gravity = Gravity.CENTER
-        col.addView(t, gap(14f))
-        val m = Ui.text(this, msg, 16f, false, 0xFFC4C8D4.toInt())
+        col.addView(t, gap(10f))
+        val m = Ui.text(this, msg, 14f, false, 0xFFC4C8D4.toInt())
         m.gravity = Gravity.CENTER
         m.maxWidth = Ui.dp(this, 620f)
-        col.addView(m, gap(8f))
+        col.addView(m, gap(6f))
 
-        val lbl = Ui.text(this, "ID DO APARELHO", 13f, true, Ui.DIM)
-        lbl.letterSpacing = 0.12f
-        col.addView(lbl, gap(22f))
-        val idV = Ui.text(this, id, 44f, true, Color.WHITE)
-        idV.typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
-        idV.letterSpacing = 0.06f
-        idV.gravity = Gravity.CENTER
-        idV.setPadding(Ui.dp(this, 32f), Ui.dp(this, 14f), Ui.dp(this, 32f), Ui.dp(this, 14f))
-        idV.background = Ui.rect(this, 0x22FFFFFF, 14f)
-        col.addView(idV, gap(8f))
-
-        if (e != null && e.cliente.isNotEmpty()) {
-            val cl = Ui.text(this, "Cliente: " + e.cliente, 14f, false, Ui.DIM)
-            cl.gravity = Gravity.CENTER
-            col.addView(cl, gap(10f))
-        }
-        val ct = Ui.text(this, if (LIC_CONTATO.isNotEmpty()) "WhatsApp: $LIC_CONTATO" else "Envie o ID ao seu fornecedor pelo WhatsApp.", 18f, true, Color.WHITE)
-        ct.gravity = Gravity.CENTER
-        col.addView(ct, gap(12f))
-
-        val row = LinearLayout(this)
-        row.orientation = LinearLayout.HORIZONTAL
-        row.gravity = Gravity.CENTER
-        val retry = Ui.heroBtn(this, "Verificar novamente", true) { verifyActivation() }
-        row.addView(retry)
-        row.addView(Ui.heroBtn(this, "Copiar ID", false) {
+        val lbl = Ui.text(this, "ID DO APARELHO", 12f, true, Ui.DIM)
+        lbl.letterSpacing = 0.14f
+        col.addView(lbl, gap(20f))
+        fun copyId() {
             val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
             cm.setPrimaryClip(android.content.ClipData.newPlainText("ID do aparelho", id))
             toast("ID copiado: $id")
-        }, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { leftMargin = Ui.dp(this@MainActivity, 16f) })
-        row.addView(Ui.heroBtn(this, "Fechar o app", false) { finishAffinity() },
-            LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { leftMargin = Ui.dp(this@MainActivity, 16f) })
-        col.addView(row, gap(26f))
+        }
+        val idRow = LinearLayout(this)
+        idRow.orientation = LinearLayout.HORIZONTAL
+        idRow.gravity = Gravity.CENTER_VERTICAL
+        idRow.setPadding(Ui.dp(this, 30f), Ui.dp(this, 10f), Ui.dp(this, 24f), Ui.dp(this, 10f))
+        idRow.background = Ui.rect(this, 0x2AFFFFFF, 16f, GOLD)
+        val idV = Ui.text(this, id, 38f, true, Color.WHITE)
+        idV.typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
+        idV.letterSpacing = 0.04f
+        idRow.addView(idV)
+        val cpy = ImageView(this)
+        cpy.setImageResource(R.drawable.pf_copy)
+        cpy.setColorFilter(0xFFB8BECC.toInt())
+        idRow.addView(cpy, LinearLayout.LayoutParams(Ui.dp(this, 24f), Ui.dp(this, 24f)).apply { leftMargin = Ui.dp(this@MainActivity, 14f) })
+        col.addView(idRow, gap(8f))
 
-        // QR code do WhatsApp no cantinho (escaneie com o celular)
+        if (e != null && e.cliente.isNotEmpty()) {
+            val cr = LinearLayout(this)
+            cr.orientation = LinearLayout.HORIZONTAL
+            cr.gravity = Gravity.CENTER_VERTICAL
+            val pi = ImageView(this)
+            pi.setImageResource(R.drawable.pf_person)
+            pi.setColorFilter(Ui.DIM)
+            cr.addView(pi, LinearLayout.LayoutParams(Ui.dp(this, 16f), Ui.dp(this, 16f)).apply { rightMargin = Ui.dp(this@MainActivity, 6f) })
+            cr.addView(Ui.text(this, "Cliente: " + e.cliente, 13f, false, Ui.DIM))
+            col.addView(cr, gap(12f))
+        }
+        val wr = LinearLayout(this)
+        wr.orientation = LinearLayout.HORIZONTAL
+        wr.gravity = Gravity.CENTER_VERTICAL
+        val wi = ImageView(this)
+        wi.setImageResource(R.drawable.pf_whatsapp)
+        wr.addView(wi, LinearLayout.LayoutParams(Ui.dp(this, 22f), Ui.dp(this, 22f)).apply { rightMargin = Ui.dp(this@MainActivity, 6f) })
+        if (LIC_CONTATO.isNotEmpty()) {
+            wr.addView(Ui.text(this, "WhatsApp: ", 17f, false, 0xFFD9DCE6.toInt()))
+            wr.addView(Ui.text(this, LIC_CONTATO, 17f, true, Color.WHITE))
+        } else wr.addView(Ui.text(this, "Envie o ID ao seu fornecedor pelo WhatsApp.", 16f, true, Color.WHITE))
+        col.addView(wr, gap(10f))
+
+        // botões: dourado (principal) e azul-escuro (secundários), com borda branca no foco
+        fun fancyBtn(label: String, primary: Boolean, act: () -> Unit): TextView {
+            val b = Ui.text(this, label, 15f, true, if (primary) 0xFF1A1200.toInt() else Color.WHITE)
+            b.gravity = Gravity.CENTER
+            b.setPadding(Ui.dp(this, 24f), Ui.dp(this, 12f), Ui.dp(this, 24f), Ui.dp(this, 12f))
+            b.isFocusable = true
+            b.isClickable = true
+            val r = Ui.dp(this, 10f).toFloat()
+            fun shape(fill: IntArray, stroke: Int, w: Int) = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, fill).apply {
+                cornerRadius = r; setStroke(w, stroke)
+            }
+            b.background = android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused),
+                    if (primary) shape(intArrayOf(0xFFF4D999.toInt(), 0xFFD8B25C.toInt()), Color.WHITE, Ui.dp(this@MainActivity, 3f))
+                    else shape(intArrayOf(0xFF2B3A62.toInt(), 0xFF1E2A4A.toInt()), Color.WHITE, Ui.dp(this@MainActivity, 3f)))
+                addState(intArrayOf(),
+                    if (primary) shape(intArrayOf(0xFFEBCB8B.toInt(), 0xFFC9A24B.toInt()), 0xFFF4D999.toInt(), Ui.dp(this@MainActivity, 1f))
+                    else shape(intArrayOf(0xFF1C2744.toInt(), 0xFF141C33.toInt()), 0x44FFFFFF, Ui.dp(this@MainActivity, 1f)))
+            }
+            b.setOnClickListener { act() }
+            return b
+        }
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER
+        val retry = fancyBtn("Verificar novamente", true) { verifyActivation() }
+        row.addView(retry)
+        row.addView(fancyBtn("Copiar ID", false) { copyId() },
+            LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { leftMargin = Ui.dp(this@MainActivity, 14f) })
+        row.addView(fancyBtn("Fechar o app", false) { finishAffinity() },
+            LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { leftMargin = Ui.dp(this@MainActivity, 14f) })
+        col.addView(row, gap(22f))
+
+        // fundo azul-marinho, moldura dourada fina e QR code do WhatsApp no cantinho
         val frameB = FrameLayout(this)
+        frameB.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(0xFF111B36.toInt(), 0xFF0A1022.toInt(), 0xFF070B16.toInt()))
+        val border = View(this)
+        border.background = GradientDrawable().apply {
+            setColor(Color.TRANSPARENT)
+            cornerRadius = Ui.dp(this@MainActivity, 22f).toFloat()
+            setStroke(Ui.dp(this@MainActivity, 1.5f).coerceAtLeast(2), 0x99C9A24B.toInt())
+        }
+        val bm = Ui.dp(this, 14f)
+        frameB.addView(border, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH).apply { setMargins(bm, bm, bm, bm) })
         frameB.addView(sc, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
         val qrCard = LinearLayout(this)
         qrCard.orientation = LinearLayout.VERTICAL
         qrCard.gravity = Gravity.CENTER_HORIZONTAL
-        qrCard.setPadding(Ui.dp(this, 8f), Ui.dp(this, 8f), Ui.dp(this, 8f), Ui.dp(this, 6f))
-        qrCard.background = Ui.rect(this, Color.WHITE, 14f)
+        qrCard.setPadding(Ui.dp(this, 10f), Ui.dp(this, 10f), Ui.dp(this, 10f), Ui.dp(this, 8f))
+        qrCard.background = Ui.rect(this, 0x2AFFFFFF, 16f, 0x33FFFFFF)
+        val qrBox = FrameLayout(this)
+        qrBox.background = Ui.rect(this, Color.WHITE, 8f)
+        qrBox.setPadding(Ui.dp(this, 5f), Ui.dp(this, 5f), Ui.dp(this, 5f), Ui.dp(this, 5f))
         val qr = ImageView(this)
         qr.setImageResource(R.drawable.qr_whatsapp)
         qr.scaleType = ImageView.ScaleType.FIT_CENTER
-        qrCard.addView(qr, LinearLayout.LayoutParams(Ui.dp(this, 104f), Ui.dp(this, 104f)))
-        val qt = Ui.text(this, "Chame no WhatsApp", 10f, true, Color.BLACK)
+        qrBox.addView(qr, FrameLayout.LayoutParams(Ui.dp(this, 92f), Ui.dp(this, 92f)))
+        qrCard.addView(qrBox)
+        val qt = Ui.text(this, "Chame no WhatsApp", 10f, false, 0xFFB8BECC.toInt())
         qt.gravity = Gravity.CENTER
-        qrCard.addView(qt)
-        val qn = Ui.text(this, LIC_CONTATO, 10f, false, 0xFF333333.toInt())
+        qrCard.addView(qt, gap(6f))
+        val qn = Ui.text(this, LIC_CONTATO, 10f, false, 0xFFB8BECC.toInt())
         qn.gravity = Gravity.CENTER
         qrCard.addView(qn)
         frameB.addView(qrCard, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.BOTTOM or Gravity.END).apply {
-            setMargins(0, 0, Ui.dp(this@MainActivity, 20f), Ui.dp(this@MainActivity, 16f))
+            setMargins(0, 0, Ui.dp(this@MainActivity, 34f), Ui.dp(this@MainActivity, 32f))
         })
         setScreen(frameB)
         retry.post { retry.requestFocus() }
