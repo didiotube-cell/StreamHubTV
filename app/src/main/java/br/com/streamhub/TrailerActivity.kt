@@ -17,10 +17,15 @@ object TrailerHtml {
     /** Endereço que identifica o app para o YouTube (necessário para o trailer tocar embutido). */
     const val BASE = "https://br.com.streamhub"
 
+    /**
+     * Fire TV / Fire OS (Amazon): WebView com transparência (alpha < 1) mostra o vídeo PRETO e só toca o som.
+     * Neste aparelho o WebView fica sempre 100% opaco e quem esconde a faixa inicial do YouTube é um véu preto
+     * dentro da página (que some com fade na hora certa). Nos outros aparelhos nada muda.
+     */
+    val FIRE: Boolean = android.os.Build.MANUFACTURER.equals("Amazon", ignoreCase = true)
+
     /** Tempo (ms) que o vídeo toca escondido até a faixa do YouTube (título, pausa, setas) sumir sozinha. */
     private const val REVEAL_MS = 3600
-    /** Prévia dentro do cartão: o vídeo é ampliado (overscan) para CORTAR fora título, avatar, logo e barra do YouTube. */
-    private const val OVERSCAN = 1.42
 
     /**
      * Trailer "limpo": sem playlist (some o ⏮ ⏭), uma camada transparente por cima (o YouTube não recebe
@@ -28,22 +33,14 @@ object TrailerHtml {
      * inicial do YouTube desaparece. O loop é feito aqui mesmo.
      * [allowPause] = true só na tela cheia do trailer (OK pausa).
      */
-    fun build(id: String, sound: Boolean, allowPause: Boolean = false, dim: Boolean = false): String {
-        val clean = !allowPause   // cartão: recorta a interface do YouTube; tela cheia do trailer: vídeo inteiro
-        val reveal = if (clean) 1800 else REVEAL_MS
-        val sc = if (clean) OVERSCAN else 1.0
-        return "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'>" +
-            // nada do YouTube recebe toque, foco ou seleção; só a superfície do vídeo
-            "<style>html,body{margin:0;background:#000;overflow:hidden}#p,iframe{pointer-events:none!important;border:0;outline:0;user-select:none}</style></head>" +
+    fun build(id: String, sound: Boolean, allowPause: Boolean = false, dim: Boolean = false): String =
+        "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'><style>#p,iframe{pointer-events:none;object-fit:cover}</style></head>" +
             "<body style='margin:0;background:#000;overflow:hidden'>" +
-            "<div style='position:absolute;left:0;top:0;width:100%;height:100%;overflow:hidden'>" +
-            "<div id='p' style='position:absolute;left:50%;top:50%;width:100%;height:100%;transform:translate(-50%,-50%) scale(" + sc + ")'></div></div>" +
+            "<div id='p' style='position:absolute;left:0;top:0;width:100%;height:100%'></div>" +
             "<div style='position:absolute;left:0;top:0;width:100%;height:100%;z-index:5;background:" + (if (dim) "linear-gradient(to bottom,rgba(0,0,0," + TrailerFx.TOP + "),rgba(0,0,0," + TrailerFx.DIM + "),rgba(0,0,0," + TrailerFx.BOTTOM + "))" else "transparent") + "'></div>" +
-            // véu preto opaco por cima de tudo até o vídeo estar rodando (o WebView fica SEMPRE 100% opaco: no Fire TV, WebView com transparência/alpha dá vídeo preto)
-            "<div id='veil' style='position:absolute;left:0;top:0;width:100%;height:100%;z-index:9;background:#000;opacity:1;transition:opacity " + TrailerFx.FADE_MS + "ms'></div>" +
+            (if (FIRE) "<div id='veil' style='position:absolute;left:0;top:0;width:100%;height:100%;z-index:9;background:#000;opacity:1;transition:opacity " + TrailerFx.FADE_MS + "ms'></div>" else "") +
             "<script src='https://www.youtube.com/iframe_api'></script><script>" +
-            "function lock(){try{var f=document.querySelector('iframe');if(f){f.setAttribute('tabindex','-1');f.setAttribute('allow','autoplay; encrypted-media');f.blur();}}catch(x){}}" +
-            "function reveal(){document.getElementById('veil').style.opacity='0';Android.ok();}" +
+            "function revealUi(){var v=document.getElementById('veil');if(v)v.style.opacity='0';}" +
             "var pl,shown=false,tm=null,allowPause=" + allowPause + ",snd=" + sound + ";" +
             "function loud(){try{pl.unMute();pl.setVolume(100);}catch(x){}}" +
             "function loopCheck(){try{var d=pl.getDuration();var t=pl.getCurrentTime();" +
@@ -51,18 +48,17 @@ object TrailerHtml {
             // com som: o vídeo já nasce sem mudo; se o WebView travar o autoplay com som, começa mudo e liga o som em seguida
             "function guard(){try{if(snd){if(pl.isMuted()||pl.getVolume()<50){loud();}}}catch(x){}}" +
             "function onYouTubeIframeAPIReady(){pl=new YT.Player('p',{width:'100%',height:'100%',videoId:'" + id + "'," +
-            "playerVars:{autoplay:1,mute:" + (if (sound) 0 else 1) + ",controls:0,loop:0,showinfo:0," +
-            "modestbranding:1,rel:0,playsinline:1,iv_load_policy:3,disablekb:1,fs:0,cc_load_policy:0,vq:'hd720',origin:'" + BASE + "'}," +
+            "playerVars:{autoplay:1,mute:" + (if (sound) 0 else 1) + ",controls:0,loop:0," +
+            "modestbranding:1,rel:0,playsinline:1,iv_load_policy:3,disablekb:1,fs:0,cc_load_policy:0,origin:'" + BASE + "'}," +
             "events:{onReady:function(e){" + (if (sound) "loud();" else "e.target.mute();") +
-            "lock();try{e.target.setPlaybackQuality('hd720');}catch(x){}e.target.playVideo();setInterval(lock,1500);setInterval(loopCheck,400);setInterval(guard,700);" +
+            "e.target.playVideo();setInterval(loopCheck,400);setInterval(guard,700);" +
             "setTimeout(function(){try{if(snd&&pl.getPlayerState()!=1){pl.mute();pl.playVideo();}}catch(x){}},3500);}," +
             "onStateChange:function(e){" +
-            "if(e.data==1){" + (if (sound) "loud();" else "") + "if(!shown&&tm==null){tm=setTimeout(function(){shown=true;reveal();}," + reveal + ");}}" +
+            "if(e.data==1){" + (if (sound) "loud();" else "") + "if(!shown&&tm==null){tm=setTimeout(function(){shown=true;revealUi();Android.ok();}," + REVEAL_MS + ");}}" +
             "else if(e.data==0){pl.seekTo(0,true);pl.playVideo();}" +
             "else if(e.data==2&&!allowPause){pl.playVideo();}" +
             "}," +
             "onError:function(e){Android.fail();}}});}</script></body></html>"
-    }
 }
 
 /** Trailer em tela cheia dentro do próprio app (com som). */
@@ -81,7 +77,10 @@ class TrailerActivity : Activity() {
     inner class Bridge {
         @JavascriptInterface
         fun ok() {
-            Net.ui.post { info.visibility = View.GONE }
+            Net.ui.post {
+                web?.animate()?.alpha(1f)?.setDuration(400)?.start()
+                info.visibility = View.GONE
+            }
         }
 
         @JavascriptInterface
@@ -103,6 +102,7 @@ class TrailerActivity : Activity() {
             w.isFocusable = false
             w.setLayerType(View.LAYER_TYPE_HARDWARE, null)
             w.webChromeClient = android.webkit.WebChromeClient()
+            w.alpha = if (TrailerHtml.FIRE) 1f else TrailerFx.HIDDEN_ALPHA   // quase invisível (nunca 0: com alpha 0 o vídeo fica preto); aparece quando a faixa do YouTube some
             val st = w.settings
             st.javaScriptEnabled = true
             st.domStorageEnabled = true
