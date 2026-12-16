@@ -886,6 +886,7 @@ class MainActivity : Activity(), PageHost {
         add(R.drawable.pf_image, "Trocar Ícone", "Escolher um ícone da galeria", null, false) { avatarProfile(info) }
         add(R.drawable.pf_camera, "Trocar Foto", "Link da imagem ou foto do aparelho", null, false) { photoProfile(info) }
         add(R.drawable.pf_key, "Senha do perfil", "Travar este perfil com um PIN de 4 números", if (info.pin.isNotEmpty()) "ATIVADA" else "DESATIVADA", false) { pinOptions(info) }
+        add(R.drawable.si_refresh, "Atualizar lista", "Buscar agora novos canais, filmes e séries (também atualiza sozinha a cada 24 h)", null, false) { if (Session.info === info) askRefresh() else openList(info, true) }
         add(R.drawable.si_refresh, "Verificar atualizações", "Buscar uma versão nova do app agora", null, false) { AutoUpdater.verificarManual(this, UPDATE_JSON_URL) }
         add(R.drawable.pf_delete, "Remover Perfil", "Excluir permanentemente este perfil", null, true) { removeProfile(info) }
         val scroll = ScrollView(this)
@@ -1536,7 +1537,28 @@ class MainActivity : Activity(), PageHost {
         lastVertKeyAt = 0L
         render(true)
         Session.catalog?.let { warmTrending(it) }
-        maybeShowRefreshHint(frame, nv)
+        maybeAutoRefresh()
+    }
+
+    private val autoTried = HashSet<String>()
+
+    /** A cada 24 h a lista do perfil se atualiza sozinha, em segundo plano e sem avisos: o catálogo novo entra na próxima vez que a tela é desenhada. */
+    private fun maybeAutoRefresh() {
+        val info = Session.info ?: return
+        if (!Store.autoRefreshDue(this, info.id) || !autoTried.add(info.id)) return
+        Net.bg.execute {
+            try {
+                val net = Loader.build(this, info, false)
+                if (net != null && (net.live.isNotEmpty() || net.movies.isNotEmpty() || net.series.isNotEmpty())) {
+                    Net.ui.post {
+                        if (isFinishing || isDestroyed) return@post
+                        Loader.seriesCache.clear()
+                        if (Session.info === info) Session.catalog = net
+                        Store.markAutoRefresh(this, info.id)
+                    }
+                }
+            } catch (e: Exception) { autoTried.remove(info.id) }
+        }
     }
 
     /** A cada 24 horas: balão embaixo do "Atualizar lista" lembrando de buscar novo conteúdo e melhorias. Não pega foco e some sozinho. */
@@ -2424,6 +2446,7 @@ class MainActivity : Activity(), PageHost {
     override fun onBackPressed() {
         if (blocked) { askExit(); return }
         if (homeShown && tab != 0) { tab = 0; render(true); return }
+        if (homeShown && tab == 0) { showProfiles(); return }   // VOLTAR no Início leva à escolha de perfil
         // na escolha de perfil o VOLTAR nunca abre perfil: só segue para a saída
         if (!homeShown && !profilesShown && Session.catalog != null && Session.info != null) { showHome(); return }
         // na primeira tela: 1º VOLTAR avisa, 2º VOLTAR abre o menu de saída
@@ -2577,6 +2600,12 @@ class MainActivity : Activity(), PageHost {
         val pos = page.getChildAdapterPosition(itemV)
         if (pos < 0) return false
         val target = if (down) pos + 1 else pos - 1
+        // ▲ na primeira fila: sobe para o menu (Início/Canais/Filmes/Séries/Minha lista/perfil) e a página volta ao topo
+        if (!down && (target < 0 || (ad.hasHero && target == 0))) {
+            onRowFocus(0)
+            nav?.focusSelected()
+            return true
+        }
         if (target < 0) return false
         if (target >= ad.itemCount) return true
         val loc = IntArray(2)
@@ -2642,6 +2671,11 @@ class MainActivity : Activity(), PageHost {
                     return true
                 }
                 if (e.action == KeyEvent.ACTION_DOWN && rowVertical(f, rowRv, k == KeyEvent.KEYCODE_DPAD_DOWN)) return true
+            }
+            // do menu de cima, ▼ entra direto na capa de "Continuar assistindo" (ou da 1ª categoria)
+            if (k == KeyEvent.KEYCODE_DPAD_DOWN && nav?.hasFocus() == true && f != null && rowRv == null) {
+                if (e.action == KeyEvent.ACTION_DOWN) pageRv?.let { focusInitial(it, 0) }
+                return true
             }
         }
         return super.dispatchKeyEvent(e)

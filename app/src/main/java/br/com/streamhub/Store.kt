@@ -87,6 +87,14 @@ object Store {
         return last <= 0L || last > now || now - last >= HINT_EVERY_MS
     }
 
+    /** Atualização automática da lista (a cada 24 h, por perfil). */
+    fun autoRefreshDue(c: Context, id: String): Boolean {
+        val last = p(c).getLong("auto_refresh_$id", 0L)
+        val now = System.currentTimeMillis()
+        return last <= 0L || last > now || now - last >= HINT_EVERY_MS
+    }
+    fun markAutoRefresh(c: Context, id: String) { p(c).edit().putLong("auto_refresh_$id", System.currentTimeMillis()).apply() }
+
     fun markRefreshHint(c: Context) { p(c).edit().putLong("refresh_hint_at", System.currentTimeMillis()).apply() }
 
     fun putHist(c: Context, h: Hist) {

@@ -554,7 +554,7 @@ class PlayerActivity : Activity() {
         gap()
         btnRow.addView(nextEpBtn)
         gap()
-        btnRow.addView(playerBtn(R.drawable.si_settings, "Opções da tela e qualidade") {
+        btnRow.addView(playerBtn(R.drawable.si_settings, "Tela e qualidade") {
             showMenu("Opções da tela e qualidade", listOf(
                 Pair("Proporção da tela", { showMenu("Proporção da tela", aspectMenu()) }),
                 Pair("Qualidade", { showMenu("Qualidade", videoMenu()) })
@@ -1922,7 +1922,13 @@ class PlayerActivity : Activity() {
         if (eps.isEmpty()) return
         epSub.text = "Temporada " + season + " • " + eps.size + " Episódios"
         val hist = Store.history(this).associateBy { it.key }
-        epList.adapter = EpPanelAdapter(eps, hist)
+        val epAd = EpPanelAdapter(eps, hist)
+        epList.adapter = epAd
+        // prévia REAL de cada episódio (imagem do TMDB), igual à tela do título
+        val sName = if (kind == K_SERIES) Session.queueTitle.ifEmpty { title } else title
+        Tmdb.stills(this, sName, season) { m ->
+            if (!isFinishing && !isDestroyed && epList.adapter === epAd && m.isNotEmpty()) epAd.setStills(m)
+        }
         optionsPanel.visibility = View.GONE
         chanPanel.visibility = View.GONE
         epPanel.visibility = View.VISIBLE
@@ -1941,6 +1947,8 @@ class PlayerActivity : Activity() {
         private val hist: Map<String, Hist>
     ) : RecyclerView.Adapter<EpPVH>() {
         override fun getItemCount() = eps.size
+        private var stills: Map<Int, String> = emptyMap()
+        fun setStills(m: Map<Int, String>) { stills = m; notifyDataSetChanged() }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): EpPVH {
             val c = parent.context
@@ -1970,7 +1978,7 @@ class PlayerActivity : Activity() {
             thumb.addView(badge, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.BOTTOM or Gravity.START).apply {
                 setMargins(Ui.dp(c, 3f), 0, 0, Ui.dp(c, 5f))
             })
-            root.addView(thumb, LinearLayout.LayoutParams(Ui.dp(c, 96f), Ui.dp(c, 54f)))
+            root.addView(thumb, LinearLayout.LayoutParams(Ui.dp(c, 128f), Ui.dp(c, 72f)))
             val tcol = LinearLayout(c)
             tcol.orientation = LinearLayout.VERTICAL
             tcol.setPadding(Ui.dp(c, 12f), 0, 0, 0)
@@ -1993,8 +2001,9 @@ class PlayerActivity : Activity() {
             h.title.text = "E" + e.num + " • " + e.title
             h.sub.text = if (cur) "Reproduzindo" else if (watched) "Assistido" else fmtDur(e.duration)
             h.sub.setTextColor(if (cur) Color.WHITE else 0xFFA3A3AB.toInt())
-            val u = e.poster.ifEmpty { poster }
-            if (u.isNotEmpty()) h.img.load(Img.thumb(u)) { size(Ui.dp(c, 96f), Ui.dp(c, 54f)); crossfade(false) }
+            val still = stills[e.num]
+            val u = if (still != null) Img.tmdbBack(still, "w300") else e.poster.ifEmpty { poster }
+            if (u.isNotEmpty()) h.img.load(if (still != null) u else Img.thumb(u)) { size(Ui.dp(c, 128f), Ui.dp(c, 72f)); crossfade(false) }
             else h.img.setImageDrawable(null)
             val ph = hist[e.key]
             if (watched) {

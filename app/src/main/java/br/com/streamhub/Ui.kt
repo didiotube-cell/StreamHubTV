@@ -536,7 +536,8 @@ class TopNav(
         rb.setOnFocusChangeListener { _, f -> rStyle(f) }
         rb.setOnClickListener { onRefresh() }
         refreshBtn = rb
-        view.addView(rb, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { rightMargin = Ui.dp(c, 16f) })
+        // o "Atualizar lista" saiu do menu do topo: agora está em Editar perfil (e a lista se atualiza sozinha a cada 24 h)
+        refreshBtn = null
 
 
         // marca do app (canto DIREITO)
