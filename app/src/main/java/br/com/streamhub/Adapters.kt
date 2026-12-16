@@ -70,7 +70,7 @@ object CoverSize {
     const val EXP_W = 326f
     const val LIST_V_PAD = 16f      // 2 x margem da capa (4) + 2 x padding vertical da fila (4)
     const val HERO_FRAC = 0.55f      // altura do destaque (mural) em relação à tela; ele fica fixo em cima
-    const val HERO_CLEAR = 12f       // folga (dp) entre o fim do mural e o topo do retângulo selecionado (a borda branca + o zoom de 4% não ficam por baixo do mural)
+    const val HERO_CLEAR = 46f       // folga (dp) entre o fim do mural e o topo do retângulo selecionado (a borda branca + o zoom de 4% não ficam por baixo do mural)
     const val PAGE_ROW_MIN = 300f   // título + fila + info (altura fixa): usado na folga de baixo da página
 
     fun rowH(c: Context, wide: Boolean): Int = Ui.dp(c, (if (wide) WIDE_H else NORMAL_H) + LIST_V_PAD)
@@ -1016,7 +1016,7 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
         metaRow.addView(meta)
         metaRow.addView(cert, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { leftMargin = Ui.dp(c, 10f) })
         col.addView(metaRow)
-        plot.maxLines = 2
+        plot.maxLines = 3
         col.addView(plot)
         val btns = LinearLayout(c)
         btns.orientation = LinearLayout.HORIZONTAL
@@ -1025,6 +1025,10 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
         infoBtn = Ui.heroBtnRed(c, "Mais informações", false) { card?.let { host.onHeroInfo(it) } }
         btns.addView(playBtn)
         btns.addView(infoBtn, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { leftMargin = Ui.dp(c, 12f) })
+        // sem botões "Assistir"/"Mais informações": a sinopse fica no lugar deles (Enter na capa já abre/assiste)
+        btns.visibility = View.GONE
+        playBtn.isFocusable = false
+        infoBtn.isFocusable = false
         col.addView(btns)
         addView(col, FrameLayout.LayoutParams((dm.widthPixels * 0.52f).toInt(), Ui.WRAP, Gravity.BOTTOM or Gravity.START))
         // o texto (FILME/SÉRIE, título...) nunca sobe até a logo/menu do topo: se faltar espaço, a sinopse e o título encolhem
@@ -1042,7 +1046,7 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
         val keepLogo = card === hr && logoOwner === hr && logoIv.visibility == View.VISIBLE
         card = hr
         title.maxLines = 2
-        plot.maxLines = 2
+        plot.maxLines = 3
         val itm = cardItem(hr)
         tag.text = when (hr.kind) {
             K_LIVE -> "CANAL AO VIVO"

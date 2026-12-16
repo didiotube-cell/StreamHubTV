@@ -1663,10 +1663,8 @@ class MainActivity : Activity(), PageHost {
     private fun focusInitial(rv: RecyclerView, delay: Long) {
         rv.postDelayed({
             val ad = pageAd
-            val vh0 = rv.findViewHolderForAdapterPosition(0)
-            if (ad != null && ad.hasHero && vh0 is PageAdapter.HeroVH) vh0.hero.playBtn.requestFocus()
-            else {
-                val vh = rv.findViewHolderForAdapterPosition(0)
+            run {
+                val vh = rv.findViewHolderForAdapterPosition(if (ad != null && ad.hasHero) 1 else 0)
                 if (vh is PageAdapter.RowVH) {
                     val firstCard = vh.list.getChildAt(0)
                     if (firstCard != null) firstCard.requestFocus()
@@ -2590,8 +2588,7 @@ class MainActivity : Activity(), PageHost {
             focusRowWhenReady(target, cx, 0)
             return true
         }
-        if (vh is PageAdapter.HeroVH) { vh.hero.playBtn.requestFocus(); return true }
-        if (vh !is PageAdapter.RowVH) return false
+        if (vh !is PageAdapter.RowVH) return false   // destaque (sem botões): ▲ da primeira fila segue para o menu de cima
         if (!focusRowNear(vh, cx)) focusRowWhenReady(target, cx, 0)
         return true
     }
@@ -2600,7 +2597,6 @@ class MainActivity : Activity(), PageHost {
     private fun focusRowWhenReady(target: Int, cx: Int, tries: Int) {
         val page = pageRv ?: return
         val vh = page.findViewHolderForAdapterPosition(target)
-        if (vh is PageAdapter.HeroVH) { vh.hero.playBtn.requestFocus(); return }
         if (vh != null && focusRowNear(vh, cx)) return
         if (tries < 14) page.postDelayed({ focusRowWhenReady(target, cx, tries + 1) }, 16)
     }
