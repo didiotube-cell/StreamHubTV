@@ -575,7 +575,7 @@ class MainActivity : Activity(), PageHost {
 
     // ---------- escolha de perfil (lista vertical, com prévia do que você estava vendo) ----------
     /** Máximo de lugares na tela de perfis (contando o botão "+"). */
-    private val MAX_PROFILES = 3
+    private val MAX_PROFILES = 4
 
     private fun showProfiles() {
         homeShown = false
@@ -638,14 +638,28 @@ class MainActivity : Activity(), PageHost {
         if (lic != null) {
             val txt = License.accessText(lic.validade)
             if (txt.isNotEmpty()) {
-                val soon = License.daysLeft(lic.validade) in 0..7
-                val vtv = Ui.text(this, txt, 14f, true, if (soon) 0xFFFFD54F.toInt() else Color.WHITE)
-                vtv.background = Ui.rect(this, 0xAA000000.toInt(), 18f)
-                vtv.setPadding(Ui.dp(this, 16f), Ui.dp(this, 8f), Ui.dp(this, 16f), Ui.dp(this, 8f))
+                val dl0 = License.daysLeft(lic.validade)
+                val soon = dl0 in 0..7
+                val life = txt == "Acesso vitalício"
                 val vbox = LinearLayout(this)
                 vbox.orientation = LinearLayout.VERTICAL
                 vbox.gravity = Gravity.END
-                vbox.addView(vtv, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP))
+                // estilo da foto: "ASSINATURA • ATIVA" pequeno e, embaixo, o ícone de calendário + "Vence em dd/MM/aaaa"
+                val lbl = Ui.text(this, "ASSINATURA  •  " + (if (life) "VITALÍCIA" else if (dl0 == 0) "VENCE HOJE" else if (soon) "VENCE EM BREVE" else "ATIVA"),
+                    12f, false, if (soon) 0xFFFFD54F.toInt() else 0xFFD9D9DE.toInt())
+                lbl.letterSpacing = 0.12f
+                lbl.gravity = Gravity.END
+                vbox.addView(lbl, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP))
+                val drow = LinearLayout(this)
+                drow.orientation = LinearLayout.HORIZONTAL
+                drow.gravity = Gravity.CENTER_VERTICAL
+                val cal = ImageView(this)
+                cal.setImageResource(R.drawable.pf_calendar)
+                cal.setColorFilter(0xFFD9D9DE.toInt())
+                drow.addView(cal, LinearLayout.LayoutParams(Ui.dp(this, 18f), Ui.dp(this, 18f)).apply { rightMargin = Ui.dp(this@MainActivity, 8f) })
+                val vtv = Ui.text(this, if (life) "Sem vencimento" else "Vence em " + License.formatDate(lic.validade), 19f, false, Color.WHITE)
+                drow.addView(vtv)
+                vbox.addView(drow, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { topMargin = Ui.dp(this@MainActivity, 2f) })
                 // faltando 3 dias ou menos: aviso logo embaixo da data
                 val dl = License.daysLeft(lic.validade)
                 if (dl in 0..3) {

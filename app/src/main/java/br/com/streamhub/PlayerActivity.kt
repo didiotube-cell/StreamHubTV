@@ -549,12 +549,12 @@ class PlayerActivity : Activity() {
         epBtn.visibility = if (kind == K_SERIES && Session.queue.isNotEmpty()) View.VISIBLE else View.GONE
         gap()
         btnRow.addView(epBtn)
-        nextEpBtn = playerBtn(R.drawable.pl_next, "Próximo episódio") { playNext() }
+        nextEpBtn = playerBtn(R.drawable.pl_next, "Próximo ep.") { playNext() }
         nextEpBtn.visibility = if (kind == K_SERIES && nextEpisode() != null) View.VISIBLE else View.GONE
         gap()
         btnRow.addView(nextEpBtn)
         gap()
-        btnRow.addView(playerBtn(R.drawable.si_settings, "Tela e qualidade") {
+        btnRow.addView(playerBtn(R.drawable.si_settings, "Tela / qualidade") {
             showMenu("Opções da tela e qualidade", listOf(
                 Pair("Proporção da tela", { showMenu("Proporção da tela", aspectMenu()) }),
                 Pair("Qualidade", { showMenu("Qualidade", videoMenu()) })
@@ -1463,7 +1463,7 @@ class PlayerActivity : Activity() {
         if (p.isPlaying) {
             p.pause()
             ui.removeCallbacks(pauseInfoRun)
-            ui.postDelayed(pauseInfoRun, 5000)   // título + sinopse só depois de 5 s pausado (sem etiqueta extra: um player só)
+            ui.postDelayed(pauseInfoRun, 3000)   // título + sinopse só depois de 3 s pausado (sem etiqueta extra: um player só)
         } else {
             p.play()
             hidePauseInfo()
@@ -2026,7 +2026,7 @@ class PlayerActivity : Activity() {
         val b = LinearLayout(this)
         b.orientation = LinearLayout.HORIZONTAL
         b.gravity = Gravity.CENTER_VERTICAL
-        b.setPadding(Ui.dp(this, 16f), Ui.dp(this, 9f), Ui.dp(this, 18f), Ui.dp(this, 9f))
+        b.setPadding(Ui.dp(this, 10f), Ui.dp(this, 8f), Ui.dp(this, 12f), Ui.dp(this, 8f))
         b.isFocusable = true
         b.isClickable = true
         b.background = StateListDrawable().apply {
@@ -2037,12 +2037,13 @@ class PlayerActivity : Activity() {
         ic.setImageResource(icon)
         ic.setColorFilter(Color.WHITE)
         b.addView(ic, LinearLayout.LayoutParams(Ui.dp(this, 22f), Ui.dp(this, 22f)))
-        val t = Ui.text(this, label, 16f, true, Color.WHITE)
-        t.setPadding(Ui.dp(this, 10f), 0, 0, 0)
+        val t = Ui.text(this, label, 15f, true, Color.WHITE)
+        t.setPadding(Ui.dp(this, 8f), 0, 0, 0)
+        t.maxLines = 1
         b.addView(t)
         b.setOnClickListener { act() }
         b.layoutParams = LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply {
-            setMargins(Ui.dp(this@PlayerActivity, 6f), 0, Ui.dp(this@PlayerActivity, 6f), 0)
+            setMargins(Ui.dp(this@PlayerActivity, 3f), 0, Ui.dp(this@PlayerActivity, 3f), 0)
         }
         return b
     }
@@ -2066,7 +2067,7 @@ class PlayerActivity : Activity() {
         b.addView(n, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.CENTER).apply { topMargin = Ui.dp(this@PlayerActivity, 2f) })
         b.setOnClickListener { act() }
         b.layoutParams = LinearLayout.LayoutParams(Ui.dp(this, 52f), Ui.dp(this, 48f)).apply {
-            setMargins(Ui.dp(this@PlayerActivity, 6f), 0, Ui.dp(this@PlayerActivity, 6f), 0)
+            setMargins(Ui.dp(this@PlayerActivity, 3f), 0, Ui.dp(this@PlayerActivity, 3f), 0)
         }
         return b
     }
