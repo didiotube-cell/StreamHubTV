@@ -36,13 +36,14 @@ class PreviewHost(private val act: Activity) {
     private var cover: View? = null
     private var paused = false
     private var soundOn = false
+    private var revealedTok = -1
 
     inner class Bridge(private val t: Int) {
         @JavascriptInterface
         fun ok() {
             Net.ui.post {
                 if (t == token) {
-                    web?.animate()?.alpha(1f)?.setDuration(TrailerFx.FADE_MS)?.withEndAction { try { web?.invalidate() } catch (e: Exception) { } }?.start()
+                    revealedTok = t   // o véu preto da página some sozinho (fade); o WebView em si fica sempre opaco
                     onVisible?.invoke(true)
                     // depois do fade, esconde a capa para ela nunca ficar por cima do vídeo
                     Net.ui.postDelayed({ if (t == token) cover?.visibility = View.INVISIBLE }, 450)
@@ -64,6 +65,10 @@ class PreviewHost(private val act: Activity) {
     private fun makeWeb(): WebView {
         val w = WebView(act)
         w.setBackgroundColor(Color.BLACK)
+        // Fire TV / Fire OS: composição por hardware + WebChromeClient são necessários para o vídeo sair da superfície (senão só toca o áudio)
+        w.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        w.webChromeClient = android.webkit.WebChromeClient()
+        w.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         w.isFocusable = false
         w.isClickable = false
         w.isLongClickable = false
@@ -115,7 +120,7 @@ class PreviewHost(private val act: Activity) {
             spare = null
             (w.parent as? android.view.ViewGroup)?.removeView(w)
             w.animate().cancel()
-            w.alpha = TrailerFx.HIDDEN_ALPHA   // nunca 0: com alpha 0 o WebView não é desenhado e o vídeo fica preto (só o som toca)
+            w.alpha = 1f   // sempre opaco: alpha < 1 faz o Fire TV mostrar vídeo preto (só o som toca)
             w.onResume()
             w.removeJavascriptInterface("Android")
             w.addJavascriptInterface(Bridge(t), "Android")
@@ -125,7 +130,7 @@ class PreviewHost(private val act: Activity) {
             w.loadDataWithBaseURL(TrailerHtml.BASE, TrailerHtml.build(id, sound, false, true), "text/html", "utf-8", null)
             web = w
             holder = parent
-            Net.ui.postDelayed({ if (t == token && w.alpha < 1f) stop() }, LOAD_TIMEOUT_MS)
+            Net.ui.postDelayed({ if (t == token && revealedTok != t) stop() }, LOAD_TIMEOUT_MS)
         } catch (e: Exception) {
             web = null
             holder = null
