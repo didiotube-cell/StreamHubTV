@@ -2,5 +2,5 @@
   "versionCode": 75,
   "versionName": "8.2",
   "apk_url": "https://github.com/didiotube-cell/StreamHubTV/releases/download/build-75/DnetTV-8.2-75.apk",
-  "notes": "Add files via upload"
+  "notes": "Update firestore.rules"
 }
