@@ -19,9 +19,8 @@ service cloud.firestore {
         && request.resource.data.serverAt == request.time;
 
       // Só o administrador (e-mail/senha criado por você em Authentication) lê a lista.
-      // Troque pelo e-mail do admin.
       allow read: if request.auth != null
-        && request.auth.token.email == 'SEU_EMAIL_ADMIN@exemplo.com';
+        && request.auth.token.email == 'giovani8122@gmail.com';
 
       allow delete: if false;
     }
