@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assistindo agora – Dnet TV</title>
+<style>
+  :root { color-scheme: dark; --bg:#0e0e12; --card:#17171d; --line:#2a2a33; --txt:#f2f2f5; --dim:#9a9aa8; --acc:#e31b23; --ok:#22c55e; --warn:#fbbf24; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--txt); }
+  header { padding:22px 28px 6px; } h1 { margin:0; font-size:24px; } h1 span { color:var(--acc); }
+  header p { margin:6px 0 0; color:var(--dim); }
+  main { padding:18px 28px 40px; display:grid; gap:20px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; }
+  input { padding:10px 12px; border-radius:9px; border:1px solid var(--line); background:#101015; color:var(--txt); font:inherit; min-width:220px; }
+  button { cursor:pointer; border:1px solid var(--line); background:#22222b; color:var(--txt); padding:9px 14px; border-radius:9px; font:inherit; font-weight:600; }
+  button.primary { background:var(--acc); border-color:var(--acc); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .msg { margin-top:8px; font-size:13px; color:#ff6b70; min-height:18px; }
+  .stats { display:flex; gap:22px; flex-wrap:wrap; margin-bottom:10px; color:var(--dim); } .stats b { color:var(--txt); font-size:20px; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); font-size:14px; vertical-align:top; }
+  th { color:var(--dim); font-size:12.5px; } td.id { font-family:ui-monospace,Consolas,monospace; font-weight:700; }
+  .tag { display:inline-block; padding:2px 9px; border-radius:20px; font-size:12px; font-weight:700; }
+  .tag.on { background:#22c55e22; color:var(--ok); } .tag.pa { background:#f59e0b26; color:var(--warn); } .tag.off { background:#ffffff14; color:var(--dim); }
+  .dim { color:var(--dim); } .hidden { display:none; }
+  .wrap { overflow-x:auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1><span>Dnet TV</span> · Assistindo agora</h1>
+  <p>Mostra em tempo real o que cada aparelho ativado está reproduzindo (atualiza a cada 10 s).</p>
+</header>
+<main>
+  <section id="login">
+    <div class="row">
+      <input type="text" id="email" placeholder="E-mail do administrador" autocomplete="username">
+      <input type="password" id="pass" placeholder="Senha" autocomplete="current-password">
+      <button type="button" class="primary" id="btnIn">Entrar</button>
+    </div>
+    <div class="msg" id="loginMsg"></div>
+  </section>
+
+  <section id="panel" class="hidden">
+    <div class="stats">
+      <div><b id="nOn">0</b><br>assistindo</div>
+      <div><b id="nPa">0</b><br>pausados</div>
+      <div><b id="nAll">0</b><br>aparelhos já vistos</div>
+      <div class="dim" id="upd"></div>
+    </div>
+    <div class="row" style="margin-bottom:10px">
+      <input type="text" id="filter" placeholder="Filtrar por cliente, ID ou título">
+      <button type="button" id="btnNow">Atualizar agora</button>
+      <button type="button" id="btnOut">Sair</button>
+    </div>
+    <div class="wrap"><table id="tbl"></table></div>
+    <div class="msg" id="panelMsg"></div>
+  </section>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  // Mesmos valores de Cloud.kt (a chave Web do Firebase não é segredo; quem protege os dados são as regras).
+  var API_KEY = "AIzaSyBCD_czSyn_Ga-xFzk2eZOHZQJZilqDZ-I";
+  var PROJECT = "dnet-tv--acesso";
+  var ONLINE_MS = 90000;   // sem sinal há mais que isso = offline
+  var tok = null, refresh = null, exp = 0, timer = null, rows = [];
+
+  function $(id) { return document.getElementById(id); }
+  function say(el, t) { el.textContent = t || ""; }
+  function post(url, body, form) {
+    return fetch(url, { method: "POST", headers: { "Content-Type": form ? "application/x-www-form-urlencoded" : "application/json" }, body: body })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); });
+  }
+  function saveSession(j) {
+    tok = j.idToken || j.id_token; refresh = j.refreshToken || j.refresh_token;
+    exp = Date.now() + (parseInt(j.expiresIn || j.expires_in || "3600", 10) * 1000);
+  }
+  function ensureToken() {
+    if (tok && Date.now() < exp - 60000) return Promise.resolve(tok);
+    if (!refresh) return Promise.reject(new Error("Sessão expirada. Entre de novo."));
+    return post("https://securetoken.googleapis.com/v1/token?key=" + API_KEY,
+      "grant_type=refresh_token&refresh_token=" + encodeURIComponent(refresh), true)
+      .then(function (r) { if (!r.ok) throw new Error("Sessão expirada. Entre de novo."); saveSession(r.j); return tok; });
+  }
+
+  function login() {
+    say($("loginMsg"), "");
+    post("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + API_KEY,
+      JSON.stringify({ email: $("email").value.trim(), password: $("pass").value, returnSecureToken: true }))
+      .then(function (r) {
+        if (!r.ok) { say($("loginMsg"), "E-mail ou senha incorretos."); return; }
+        saveSession(r.j); $("pass").value = "";
+        $("login").classList.add("hidden"); $("panel").classList.remove("hidden");
+        load(); timer = setInterval(load, 10000);
+      }).catch(function () { say($("loginMsg"), "Sem conexão."); });
+  }
+  function logout() {
+    clearInterval(timer); tok = refresh = null; rows = [];
+    $("panel").classList.add("hidden"); $("login").classList.remove("hidden");
+  }
+
+  function sv(f, k) { return f && f[k] && f[k].stringValue ? f[k].stringValue : ""; }
+  function iv(f, k) { return f && f[k] && f[k].integerValue ? parseInt(f[k].integerValue, 10) : 0; }
+
+  function load() {
+    ensureToken().then(function (t) {
+      return fetch("https://firestore.googleapis.com/v1/projects/" + PROJECT + "/databases/(default)/documents/nowWatching?pageSize=300",
+        { headers: { Authorization: "Bearer " + t } });
+    }).then(function (r) {
+      if (r.status === 403) throw new Error("Sem permissão: confira o e-mail do admin nas regras do Firestore.");
+      if (!r.ok) throw new Error("Erro " + r.status + " ao ler o Firestore.");
+      return r.json();
+    }).then(function (j) {
+      rows = (j.documents || []).map(function (d) {
+        var f = d.fields || {}, at = f.serverAt && f.serverAt.timestampValue ? Date.parse(f.serverAt.timestampValue) : iv(f, "clientAt");
+        return { id: sv(f, "clientId") || d.name.split("/").pop(), cli: sv(f, "clientName"), prof: sv(f, "profileName"),
+                 type: sv(f, "type"), title: sv(f, "title"), sub: sv(f, "subtitle"), status: sv(f, "status"), since: iv(f, "startedAt"), at: at };
+      });
+      say($("panelMsg"), ""); $("upd").textContent = "Atualizado às " + new Date().toLocaleTimeString("pt-BR");
+      draw();
+    }).catch(function (e) { say($("panelMsg"), e.message); });
+  }
+
+  var TYPES = { live: "Canal ao vivo", movie: "Filme", series: "Série", trailer: "Trailer" };
+  function state(r) {
+    var fresh = Date.now() - r.at <= ONLINE_MS;
+    if (r.status === "playing" && fresh) return ["Assistindo", "on", 0];
+    if (r.status === "paused" && fresh) return ["Pausado", "pa", 1];
+    return ["Offline", "off", 2];
+  }
+  function ago(ms) {
+    var s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+    if (s < 60) return s + " s"; if (s < 3600) return Math.floor(s / 60) + " min";
+    if (s < 86400) return Math.floor(s / 3600) + " h"; return Math.floor(s / 86400) + " d";
+  }
+  function td(tr, text, cls) { var c = document.createElement("td"); if (cls) c.className = cls; c.textContent = text; tr.appendChild(c); return c; }
+
+  function draw() {
+    var q = $("filter").value.trim().toLowerCase(), t = $("tbl"), on = 0, pa = 0;
+    t.textContent = "";
+    var h = document.createElement("tr");
+    ["Situação", "Cliente", "ID", "Perfil", "Conteúdo", "Tipo", "Desde", "Último sinal"].forEach(function (x) { var c = document.createElement("th"); c.textContent = x; h.appendChild(c); });
+    t.appendChild(h);
+    rows.forEach(function (r) { var s = state(r); r._s = s; if (s[2] === 0) on++; else if (s[2] === 1) pa++; });
+    $("nOn").textContent = on; $("nPa").textContent = pa; $("nAll").textContent = rows.length;
+    rows.slice().sort(function (a, b) { return a._s[2] - b._s[2] || b.at - a.at; }).forEach(function (r) {
+      var hay = (r.cli + " " + r.id + " " + r.title + " " + r.prof).toLowerCase();
+      if (q && hay.indexOf(q) < 0) return;
+      var tr = document.createElement("tr"), c = document.createElement("td"), sp = document.createElement("span");
+      sp.className = "tag " + r._s[1]; sp.textContent = r._s[0]; c.appendChild(sp); tr.appendChild(c);
+      td(tr, r.cli || "—"); td(tr, r.id, "id"); td(tr, r.prof || "—");
+      td(tr, r.title ? r.title + (r.sub ? " · " + r.sub : "") : "—");
+      td(tr, TYPES[r.type] || r.type || "—");
+      td(tr, r._s[2] === 2 || !r.since ? "—" : new Date(r.since).toLocaleTimeString("pt-BR"));
+      td(tr, "há " + ago(r.at), "dim");
+      t.appendChild(tr);
+    });
+  }
+
+  $("btnIn").onclick = login;
+  $("pass").addEventListener("keydown", function (e) { if (e.key === "Enter") login(); });
+  $("btnOut").onclick = logout;
+  $("btnNow").onclick = load;
+  $("filter").addEventListener("input", draw);
+})();
+</script>
+</body>
+</html>

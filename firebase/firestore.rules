@@ -1,0 +1,29 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // JÁ EXISTE (conta na nuvem do app) — mantenha como está
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // NOVO: "Assistindo agora". Um documento por aparelho (id = DNET-XXXXXXXX).
+    match /nowWatching/{id} {
+      // O app (login anônimo) só grava o documento do próprio ID, com os campos esperados.
+      allow create, update: if request.auth != null
+        && id.matches('DNET-[0-9A-F]{8}')
+        && request.resource.data.clientId == id
+        && request.resource.data.status in ['playing', 'paused', 'stopped']
+        && request.resource.data.keys().hasOnly(['clientId', 'clientName', 'profileId', 'profileName',
+             'type', 'itemKey', 'title', 'subtitle', 'status', 'startedAt', 'clientAt', 'serverAt'])
+        && request.resource.data.serverAt == request.time;
+
+      // Só o administrador (e-mail/senha criado por você em Authentication) lê a lista.
+      // Troque pelo e-mail do admin.
+      allow read: if request.auth != null
+        && request.auth.token.email == 'SEU_EMAIL_ADMIN@exemplo.com';
+
+      allow delete: if false;
+    }
+  }
+}
