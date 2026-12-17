@@ -525,7 +525,7 @@ class PlayerActivity : Activity() {
         sb.setPadding(Ui.dp(this, 8f), 0, Ui.dp(this, 8f), 0)
         seekBar = sb
         row.addView(sb, LinearLayout.LayoutParams(0, Ui.dp(this, 26f), 1f).apply {
-            setMargins(Ui.dp(this, 10f), 0, Ui.dp(this, 10f), 0)
+            setMargins(Ui.dp(this@PlayerActivity, 10f), 0, Ui.dp(this@PlayerActivity, 10f), 0)
         })
         durTv = Ui.text(this, "--", 16f, false, 0xFFC9C9D0.toInt())
         row.addView(durTv)
@@ -1719,7 +1719,8 @@ class PlayerActivity : Activity() {
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.CENTER
-        val primary = Ui.heroBtn(this, if (mode == 1) "Próximo Episódio" else "Continuar Assistindo", true) {
+        val primary = Ui.heroBtn(this, if (mode == 1) "Próximo Episódio" else "Continuar Assistindo", true)
+        primary.setOnClickListener {
             closeStill()
             if (mode == 1) playNext() else {
                 sleepElapsedMs = 0
@@ -1727,7 +1728,8 @@ class PlayerActivity : Activity() {
                 NowWatchingTracker.setPaused(false)
             }
         }
-        val secondary = Ui.heroBtn(this, if (mode == 1) "Sair" else "Desligar Agora", false) {
+        val secondary = Ui.heroBtn(this, if (mode == 1) "Sair" else "Desligar Agora", false)
+        secondary.setOnClickListener {
             closeStill()
             if (mode == 1) finish() else encerrarEDesligarTV()
         }
