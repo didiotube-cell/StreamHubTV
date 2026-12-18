@@ -192,14 +192,30 @@ object License {
         var found: Entry? = null
         var read = false
         var now = System.currentTimeMillis()
-        try {
-            val r = Net.fetchClientes()
-            if (r.serverTime > 0) now = r.serverTime   // usa a hora do servidor quando ela vem
-            val root = JSONObject(r.body.trim().trimStart('\uFEFF'))
-            found = findEntry(root, id)
+        // 1) cadastro feito no Painel do Gestor (Firestore)
+        var fsOk = false
+        if (Cloud.configured) {
+            try {
+                val a = Presence.fetchAparelho(id)
+                if (a.serverTime > 0) now = a.serverTime
+                found = a.entry
+                fsOk = true
+            } catch (e: Exception) { }
+        }
+        if (found != null) {
             read = true
-        } catch (e: Exception) {
-            // sem rede, resposta inválida ou Gist fora do ar: cai na licença salva (tolerância de 24h)
+        } else {
+            // 2) não está no painel: confere o Gist (clientes antigos continuam funcionando)
+            try {
+                val r = Net.fetchClientes()
+                if (r.serverTime > 0) now = r.serverTime   // usa a hora do servidor quando ela vem
+                val root = JSONObject(r.body.trim().trimStart('\uFEFF'))
+                found = findEntry(root, id)
+                read = true
+            } catch (e: Exception) {
+                // sem rede, resposta inválida ou Gist fora do ar: se o painel respondeu, vale a resposta dele; senão cai na licença salva (24h)
+                read = fsOk
+            }
         }
         if (!read) return offline(c)
 

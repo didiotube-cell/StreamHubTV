@@ -1,0 +1,31 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // e-mail do administrador do painel
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email == 'giovani8122@gmail.com';
+    }
+
+    // conta na nuvem de cada usuário (já existia)
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // cadastro dos clientes: o app lê só o próprio documento (get); só o admin lista (painel) e escreve
+    match /aparelhos/{id} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow write: if isAdmin();
+    }
+
+    // "assistindo agora": o app só escreve se o aparelho estiver cadastrado; só você lê
+    match /online/{id} {
+      allow read: if isAdmin();
+      allow create, update: if exists(/databases/$(database)/documents/aparelhos/$(id))
+        && request.resource.data.keys().hasOnly(['titulo', 'cliente', 'tipo', 'segundos', 'ts']);
+      allow delete: if true;
+    }
+  }
+}

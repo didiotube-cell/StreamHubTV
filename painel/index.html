@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel Dnet TV</title>
+<style>
+  :root{--bg:#0f1115;--card:#181b22;--line:#2a2f3a;--tx:#e8eaf0;--mut:#8b93a5;--ac:#e50914;--ok:#2ecc71;--warn:#f1c40f}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.4 system-ui,Segoe UI,Roboto,sans-serif}
+  header{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5;flex-wrap:wrap}
+  header h1{font-size:18px;margin:0;flex:1}
+  .pill{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:13px;color:var(--mut)}
+  .pill b{color:var(--ok)}
+  nav{display:flex;gap:6px;padding:12px 18px}
+  nav button{background:var(--card);color:var(--mut);border:1px solid var(--line);padding:8px 16px;border-radius:8px;cursor:pointer;font-size:14px}
+  nav button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+  main{padding:0 18px 40px;max-width:1100px;margin:auto}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+  .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  .dot{width:10px;height:10px;border-radius:50%;background:#555;flex:none}
+  .dot.on{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+  .grow{flex:1;min-width:180px}
+  .t{font-weight:600}
+  .s{color:var(--mut);font-size:13px}
+  .badge{font-size:12px;padding:2px 8px;border-radius:6px;background:#2a2f3a;color:var(--tx)}
+  .badge.c{background:#1b3a5c}.badge.f{background:#4a2a5c}.badge.s2{background:#5c3a1b}
+  .badge.ok{background:#14452b}.badge.bad{background:#5c1b1b}.badge.warn{background:#5c4a1b}
+  input,select{background:#0f1115;color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:9px 10px;font-size:14px;width:100%}
+  label{font-size:12px;color:var(--mut);display:block;margin-bottom:3px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+  button.b{background:var(--ac);color:#fff;border:0;border-radius:8px;padding:9px 16px;cursor:pointer;font-size:14px}
+  button.g{background:#2a2f3a;color:var(--tx);border:0;border-radius:8px;padding:6px 11px;cursor:pointer;font-size:13px}
+  button.g:hover{background:#363c4a}
+  .empty{color:var(--mut);text-align:center;padding:30px}
+  #login{max-width:340px;margin:12vh auto;padding:0 18px}
+  #login .card{display:grid;gap:10px}
+  .err{color:#ff6b6b;font-size:13px;min-height:16px}
+  .hide{display:none!important}
+  code{background:#0f1115;padding:1px 6px;border-radius:5px;font-size:13px}
+</style>
+</head>
+<body>
+
+<div id="fileWarn" class="hide" style="background:#5c4a1b;color:#fff;padding:12px 18px;font-size:14px">
+  ⚠ Você abriu este arquivo direto do computador (<code>file://</code>). O login do Firebase não funciona assim.
+  Abra pelo endereço publicado (GitHub Pages / Firebase Hosting) ou rode um servidor local, por exemplo
+  <code>python -m http.server 8000</code> e acesse <code>http://localhost:8000/painel/</code>.
+</div>
+<div id="gerr" class="err hide" style="padding:10px 18px"></div>
+
+<div id="login" class="hide">
+  <div class="card">
+    <h1 style="margin:0;font-size:20px">Painel Dnet TV</h1>
+    <div><label>E-mail</label><input id="em" type="email" autocomplete="username"></div>
+    <div><label>Senha</label><input id="pw" type="password" autocomplete="current-password"></div>
+    <div class="err" id="lerr"></div>
+    <button class="b" id="lbtn">Entrar</button>
+  </div>
+</div>
+
+<div id="app" class="hide">
+  <header>
+    <h1>Painel Dnet TV</h1>
+    <span class="pill">Assistindo agora: <b id="cnt">0</b></span>
+    <span class="pill">Clientes: <span id="tot">0</span></span>
+    <button class="g" id="out">Sair</button>
+  </header>
+  <nav>
+    <button id="t1" class="on">Ao vivo</button>
+    <button id="t2">Clientes</button>
+  </nav>
+  <main>
+    <section id="v1"></section>
+    <section id="v2" class="hide">
+      <div class="card">
+        <div class="t" style="margin-bottom:10px" id="ftitle">Novo cliente</div>
+        <div class="grid">
+          <div><label>ID do aparelho (aparece na TV)</label><input id="f_id" placeholder="DNET-1A2B3C4D"></div>
+          <div><label>Nome do cliente</label><input id="f_cliente"></div>
+          <div><label>Validade</label><input id="f_validade" type="date"></div>
+          <div><label>Situação</label><select id="f_ativo"><option value="1">Ativo</option><option value="0">Bloqueado</option></select></div>
+          <div><label>Servidor (Xtream)</label><input id="f_servidor" placeholder="http://servidor:porta"></div>
+          <div><label>Usuário</label><input id="f_usuario" autocomplete="off"></div>
+          <div><label>Senha</label><input id="f_senha" autocomplete="off"></div>
+          <div><label>Link M3U (se não for Xtream)</label><input id="f_url" placeholder="http://.../lista.m3u"></div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button class="b" id="fsave">Salvar</button>
+          <button class="g" id="fclear">Limpar</button>
+          <span class="err" id="ferr"></span>
+        </div>
+      </div>
+      <div id="list"></div>
+    </section>
+  </main>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { getFirestore, collection, onSnapshot, doc, setDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+const cfg = {
+  apiKey: "AIzaSyBCD_czSyn_Ga-xFzk2eZOHZQJZilqDZ-I",
+  authDomain: "dnet-tv--acesso.firebaseapp.com",
+  projectId: "dnet-tv--acesso"
+};
+const app = initializeApp(cfg), auth = getAuth(app), db = getFirestore(app);
+const $ = id => document.getElementById(id);
+const STALE_MS = 120000;           // sem aviso há 2 min = fora do ar
+let online = {}, aparelhos = {}, unsubs = [];
+
+// texto vindo dos aparelhos nunca entra como HTML
+function el(tag, cls, text){ const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; }
+
+function fmtDur(s){ s=Math.max(0,Math.floor(s)); const h=Math.floor(s/3600), m=Math.floor(s%3600/60);
+  return h? h+"h "+String(m).padStart(2,"0")+"min" : m? m+" min" : s+" s"; }
+function hoje(){ const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+function addDias(iso,n){ const [y,m,d]=iso.split("-").map(Number); const x=new Date(y,m-1,d+n);
+  return x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0")+"-"+String(x.getDate()).padStart(2,"0"); }
+function br(iso){ const p=(iso||"").split("-"); return p.length===3? p[2]+"/"+p[1]+"/"+p[0] : (iso||"—"); }
+const tipoTxt = t => t===0?["Canal","c"]: t===1?["Filme","f"]:["Série","s2"];
+
+function ativosAgora(){
+  const now=Date.now(), r=[];
+  for(const [id,o] of Object.entries(online)){
+    const ts=o.ts?.toMillis?.() ?? 0;
+    if(now-ts<=STALE_MS) r.push({id,...o,ts});
+  }
+  return r.sort((a,b)=> (a.cliente||a.id).localeCompare(b.cliente||b.id));
+}
+
+function renderLive(){
+  const box=$("v1"); box.replaceChildren();
+  const list=ativosAgora();
+  $("cnt").textContent=list.length; $("tot").textContent=Object.keys(aparelhos).length;
+  if(!list.length){ box.append(el("div","empty","Ninguém assistindo agora.")); return; }
+  for(const x of list){
+    const c=el("div","card row");
+    c.append(el("span","dot on"));
+    const g=el("div","grow");
+    g.append(el("div","t",x.titulo||"—"));
+    g.append(el("div","s",(x.cliente||aparelhos[x.id]?.cliente||"Sem nome")+"  ·  "+x.id));
+    c.append(g);
+    const [tt,tc]=tipoTxt(x.tipo);
+    c.append(el("span","badge "+tc,tt));
+    c.append(el("span","s","há "+fmtDur((x.segundos||0)+(Date.now()-x.ts)/1000)));
+    box.append(c);
+  }
+}
+
+function renderClientes(){
+  const box=$("list"); box.replaceChildren();
+  const ids=Object.keys(aparelhos).sort((a,b)=>(aparelhos[a].cliente||a).localeCompare(aparelhos[b].cliente||b));
+  const onl=new Set(ativosAgora().map(x=>x.id));
+  if(!ids.length){ box.append(el("div","empty","Nenhum cliente cadastrado.")); return; }
+  for(const id of ids){
+    const a=aparelhos[id], c=el("div","card row");
+    c.append(el("span","dot"+(onl.has(id)?" on":"")));
+    const g=el("div","grow");
+    g.append(el("div","t",a.cliente||"Sem nome"));
+    g.append(el("div","s",id+"  ·  até "+br(a.validade)));
+    c.append(g);
+    const venc=a.validade && a.validade<hoje();
+    c.append(el("span","badge "+(!a.ativo?"bad":venc?"warn":"ok"), !a.ativo?"Bloqueado":venc?"Vencido":"Ativo"));
+    const mk=(t,fn)=>{const b=el("button","g",t); b.onclick=async()=>{ try{ await fn(); showErr(""); }catch(e){ e?.code==="permission-denied" ? showErr("Sem permissão para alterar o cadastro. Entre com "+ADMIN_EMAIL+".") : showErr("Erro: "+(e?.code||e?.message)); } }; return b;};
+    c.append(mk("Editar",()=>editar(id)));
+    c.append(mk("+30 dias",async()=>{ const base=(a.validade&&a.validade>hoje())?a.validade:hoje();
+      await setDoc(doc(db,"aparelhos",id),{...a,validade:addDias(base,30),ativo:true}); }));
+    c.append(mk(a.ativo?"Bloquear":"Ativar",async()=>{ await setDoc(doc(db,"aparelhos",id),{...a,ativo:!a.ativo}); }));
+    c.append(mk("Excluir",async()=>{ if(confirm("Excluir "+(a.cliente||id)+"?")) await deleteDoc(doc(db,"aparelhos",id)); }));
+    box.append(c);
+  }
+}
+
+const F=["id","cliente","validade","ativo","servidor","usuario","senha","url"];
+function editar(id){ const a=aparelhos[id]; $("ftitle").textContent="Editar cliente";
+  $("f_id").value=id; $("f_id").readOnly=true;
+  for(const k of F.slice(1)){ $("f_"+k).value = k==="ativo" ? (a.ativo?"1":"0") : (a[k]||""); }
+  scrollTo({top:0,behavior:"smooth"}); }
+function limpar(){ $("ftitle").textContent="Novo cliente"; $("f_id").readOnly=false;
+  for(const k of F) $("f_"+k).value = k==="ativo"?"1":""; $("f_validade").value=addDias(hoje(),30); $("ferr").textContent=""; }
+$("fclear").onclick=limpar;
+$("fsave").onclick=async()=>{
+  const id=$("f_id").value.trim().toUpperCase().replace(/\s/g,"");
+  if(!/^DNET-[0-9A-F]{8}$/.test(id)){ $("ferr").textContent="ID inválido. Use o formato DNET-XXXXXXXX (aparece na TV)."; return; }
+  if(!$("f_validade").value){ $("ferr").textContent="Informe a validade."; return; }
+  const data={ ativo:$("f_ativo").value==="1", validade:$("f_validade").value, cliente:$("f_cliente").value.trim(),
+    servidor:$("f_servidor").value.trim(), usuario:$("f_usuario").value.trim(), senha:$("f_senha").value.trim(), url:$("f_url").value.trim() };
+  try{ await setDoc(doc(db,"aparelhos",id),data); limpar(); $("ferr").textContent="Salvo ✓"; }
+  catch(e){ $("ferr").textContent= e.code==="permission-denied" ? "Sem permissão para gravar. Entre com "+ADMIN_EMAIL+"." : "Erro ao salvar: "+(e.code||e.message); }
+};
+
+function tab(n){ $("v1").classList.toggle("hide",n!==1); $("v2").classList.toggle("hide",n!==2);
+  $("t1").classList.toggle("on",n===1); $("t2").classList.toggle("on",n===2); }
+$("t1").onclick=()=>tab(1); $("t2").onclick=()=>tab(2);
+
+function redraw(){ renderLive(); renderClientes(); }
+setInterval(redraw,10000);
+
+const ADMIN_EMAIL="giovani8122@gmail.com";
+const isFile = location.protocol==="file:";
+if(isFile) $("fileWarn").classList.remove("hide");
+function showErr(msg){ const g=$("gerr"); g.textContent=msg; g.classList.toggle("hide",!msg); }
+function dbErr(e,onde){
+  if(e?.code==="permission-denied") showErr("Sem permissão para ler \""+onde+"\". Entre com "+ADMIN_EMAIL+" e confira se as regras do Firestore publicadas têm allow list: if isAdmin() em /aparelhos.");
+  else if(e?.code==="unavailable") showErr("Sem conexão com o Firestore. Verifique a internet e tente de novo.");
+  else showErr("Erro ao ler \""+onde+"\" ("+(e?.code||e?.message||"desconhecido")+").");
+}
+function authMsg(e){
+  switch(e?.code){
+    case "auth/invalid-credential": case "auth/wrong-password": case "auth/user-not-found": case "auth/invalid-email":
+      return "E-mail ou senha incorretos.";
+    case "auth/too-many-requests": return "Muitas tentativas. Aguarde alguns minutos e tente de novo.";
+    case "auth/network-request-failed": return isFile ? "Falha de rede. Você abriu via file:// — use http://localhost ou o site publicado." : "Falha de rede. Verifique a internet.";
+    case "auth/operation-not-allowed": return "Login por e-mail/senha não está ativado no Firebase Authentication.";
+    case "auth/unauthorized-domain": return "Este endereço não está autorizado. Firebase → Authentication → Configurações → Domínios autorizados.";
+    case "auth/operation-not-supported-in-this-environment": return "Ambiente não suportado (file://). Use http://localhost ou o site publicado.";
+    default: return "Não foi possível entrar ("+(e?.code||e?.message||"erro")+").";
+  }
+}
+
+onAuthStateChanged(auth,user=>{
+  unsubs.forEach(u=>u()); unsubs=[]; showErr("");
+  $("login").classList.toggle("hide",!!user); $("app").classList.toggle("hide",!user);
+  if(!user) return;
+  if((user.email||"").toLowerCase()!==ADMIN_EMAIL){
+    $("app").classList.add("hide"); $("login").classList.remove("hide");
+    $("lerr").textContent="Esta conta ("+user.email+") não é a do administrador.";
+    signOut(auth); return;
+  }
+  limpar(); tab(1);
+  unsubs.push(onSnapshot(collection(db,"online"),s=>{ online={}; s.forEach(d=>online[d.id]=d.data()); redraw(); },e=>dbErr(e,"online")));
+  unsubs.push(onSnapshot(collection(db,"aparelhos"),s=>{ aparelhos={}; s.forEach(d=>aparelhos[d.id]=d.data()); redraw(); },e=>dbErr(e,"aparelhos")));
+});
+$("lbtn").onclick=async()=>{ $("lerr").textContent="";
+  const em=$("em").value.trim(), pw=$("pw").value;
+  if(!em||!pw){ $("lerr").textContent="Informe e-mail e senha."; return; }
+  $("lbtn").disabled=true;
+  try{ await signInWithEmailAndPassword(auth,em,pw); }
+  catch(e){ $("lerr").textContent=authMsg(e); }
+  finally{ $("lbtn").disabled=false; } };
+$("pw").addEventListener("keydown",e=>{ if(e.key==="Enter") $("lbtn").click(); });
+$("out").onclick=()=>signOut(auth);
+</script>
+</body>
+</html>

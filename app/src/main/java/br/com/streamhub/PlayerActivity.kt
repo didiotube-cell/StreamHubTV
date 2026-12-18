@@ -391,7 +391,6 @@ class PlayerActivity : Activity() {
                 if (sleepElapsedMs >= sleepLimitMs) {
                     sleepElapsedMs = 0
                     p.pause()
-                    NowWatchingTracker.setPaused(true)
                     askStillWatching(2)
                 }
             }
@@ -813,21 +812,6 @@ class PlayerActivity : Activity() {
         if (kind == K_LIVE) cands.add(MediaItem.Builder().setUri(url).setMimeType(MimeTypes.APPLICATION_M3U8).build())
     }
 
-    private fun notifyWatchingStart() {
-        if (kind == K_SERIES) {
-            val ep = Session.queue.firstOrNull { it.key == key }
-            val seriesName = Session.queueTitle.ifEmpty { title }
-            if (ep != null) {
-                NowWatchingTracker.startEpisode(this, seriesName, ep)
-            } else {
-                NowWatchingTracker.start(this, NowWatchingTracker.SERIES, key, seriesName)
-            }
-        } else {
-            val type = if (kind == K_LIVE) NowWatchingTracker.LIVE else NowWatchingTracker.MOVIE
-            NowWatchingTracker.start(this, type, key, title)
-        }
-    }
-
     override fun onStart() {
         super.onStart()
         initPlayer()
@@ -837,16 +821,22 @@ class PlayerActivity : Activity() {
         super.onResume()
         // licença vencida/bloqueada com o vídeo rodando: para o vídeo na hora e volta para a tela de bloqueio
         LicenseGuard.start(this) { release(); LicenseGuard.kick(this) }
+        // painel do gestor: avisa o que está sendo assistido
+        Presence.start(this) {
+            val nome = if (kind == K_SERIES && Session.queueTitle.isNotEmpty() && !title.contains(Session.queueTitle))
+                Session.queueTitle + " – " + title else title
+            Pair(nome, kind)
+        }
     }
 
     override fun onPause() {
         super.onPause()
         LicenseGuard.stop(this)
+        Presence.stop()
         // VOLTAR de um canal que veio da aba Canais: devolve o MESMO player para a prévia (continua tocando, sem recarregar)
         val p = player
         if (isFinishing && kind == K_LIVE && intent.getBooleanExtra("fromCh", false) && p != null &&
             p.playerError == null && p.playbackState != Player.STATE_IDLE && LicenseGuard.blocked == null) {
-            NowWatchingTracker.stop()
             ui.removeCallbacks(ticker)
             ui.removeCallbacks(pauseInfoRun)
             ui.removeCallbacks(sleepRun)
@@ -1041,11 +1031,7 @@ class PlayerActivity : Activity() {
             idx = cands.indexOfFirst { it.localConfiguration?.uri?.toString() == url }.let { if (it < 0) 0 else it }
             triedIdx.add(idx)
             prevState = adopted.playbackState
-            notifyWatchingStart()
-        } else {
-            startCand(p, startPos)
-            notifyWatchingStart()
-        }
+        } else startCand(p, startPos)
         ui.postDelayed(ticker, 500)
         ui.removeCallbacks(sleepRun)
         ui.postDelayed(sleepRun, 1000)
@@ -1330,7 +1316,6 @@ class PlayerActivity : Activity() {
     }
 
     private fun release() {
-        NowWatchingTracker.stop()
         ui.removeCallbacks(ticker)
         ui.removeCallbacks(pauseInfoRun)
         ui.removeCallbacks(sleepRun)
@@ -1485,12 +1470,10 @@ class PlayerActivity : Activity() {
         val p = player ?: return
         if (p.isPlaying) {
             p.pause()
-            NowWatchingTracker.setPaused(true)
             ui.removeCallbacks(pauseInfoRun)
             ui.postDelayed(pauseInfoRun, 3000)   // título + sinopse só depois de 3 s pausado (sem etiqueta extra: um player só)
         } else {
             p.play()
-            NowWatchingTracker.setPaused(false)
             hidePauseInfo()
         }
         showControls()
@@ -1676,7 +1659,6 @@ class PlayerActivity : Activity() {
         nextDismissed = false
         val pos = Store.getPos(this, key)
         player?.let { startCand(it, if (pos > 10_000) pos else C.TIME_UNSET) }
-        NowWatchingTracker.startEpisode(this, Session.queueTitle.ifEmpty { title }, e)
         flashHint("▶  " + title)
     }
 
@@ -1719,17 +1701,14 @@ class PlayerActivity : Activity() {
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.CENTER
-        val primary = Ui.heroBtn(this, if (mode == 1) "Próximo Episódio" else "Continuar Assistindo", true)
-        primary.setOnClickListener {
+        val primary = Ui.heroBtn(this, if (mode == 1) "Próximo Episódio" else "Continuar Assistindo", true) {
             closeStill()
             if (mode == 1) playNext() else {
                 sleepElapsedMs = 0
                 player?.play()
-                NowWatchingTracker.setPaused(false)
             }
         }
-        val secondary = Ui.heroBtn(this, if (mode == 1) "Sair" else "Desligar Agora", false)
-        secondary.setOnClickListener {
+        val secondary = Ui.heroBtn(this, if (mode == 1) "Sair" else "Desligar Agora", false) {
             closeStill()
             if (mode == 1) finish() else encerrarEDesligarTV()
         }
@@ -1755,7 +1734,6 @@ class PlayerActivity : Activity() {
 
     /** Para tudo, solta a tela e devolve o controle ao Android (a TV/aparelho suspende sozinho e desliga a TV via HDMI-CEC). */
     private fun encerrarEDesligarTV() {
-        NowWatchingTracker.stop()
         ui.removeCallbacks(sleepRun)
         ui.removeCallbacks(stillRun)
         try { save() } catch (e: Exception) { }
@@ -1798,7 +1776,6 @@ class PlayerActivity : Activity() {
         slowRun = null
         hideSignal(0)
         player?.let { startCand(it, C.TIME_UNSET) }
-        NowWatchingTracker.startItem(this, x)
         Session.info?.id?.let { Store.setLastLive(this, it, key, grp) }
         showBanner()
     }
