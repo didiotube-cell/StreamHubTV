@@ -1,6 +1,6 @@
 {
-  "versionCode": 75,
-  "versionName": "8.2",
-  "apk_url": "https://github.com/didiotube-cell/StreamHubTV/releases/download/build-75/DnetTV-8.2-75.apk",
-  "notes": "Update firestore.rules"
+  "versionCode": 30,
+  "versionName": "3.7",
+  "apk_url": "https://github.com/didiotube-cell/StreamHubTV/releases/download/build-30/DnetTV-3.7-30.apk",
+  "notes": "Corrigido: ao descer pela lista de canais, o seletor agora chega até o último canal de qualquer categoria sem escapar para a categoria."
 }
