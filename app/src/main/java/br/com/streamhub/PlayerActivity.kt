@@ -539,7 +539,10 @@ class PlayerActivity : Activity() {
         btnRow = LinearLayout(this)
         btnRow.orientation = LinearLayout.HORIZONTAL
         btnRow.gravity = Gravity.CENTER_VERTICAL
-        fun gap() = View(this).also { btnRow.addView(it, LinearLayout.LayoutParams(0, 1, 1f)) }
+        val movie = kind == K_MOVIE   // filme: botões juntos no centro | série: espalhados pela largura (como já era)
+        fun gap(fixedDp: Int = 12) = View(this).also {
+            btnRow.addView(it, if (movie) LinearLayout.LayoutParams(Ui.dp(this, fixedDp.toFloat()), 1) else LinearLayout.LayoutParams(0, 1, 1f))
+        }
         playBtn = playerBtn(R.drawable.pl_pause, "Pausar") { togglePlay() }
         playBtnIcon = (playBtn as LinearLayout).getChildAt(0) as ImageView
         playBtnLabel = (playBtn as LinearLayout).getChildAt(1) as TextView
@@ -554,16 +557,16 @@ class PlayerActivity : Activity() {
         btnRow.addView(epBtn)
         nextEpBtn = playerBtn(R.drawable.pl_next, "Próximo ep.") { playNext() }
         nextEpBtn.visibility = if (kind == K_SERIES && nextEpisode() != null) View.VISIBLE else View.GONE
-        gap()
+        gap(0)
         btnRow.addView(nextEpBtn)
-        gap()
+        gap(0)
         btnRow.addView(playerBtn(R.drawable.si_settings, "Tela / qualidade") {
             showMenu("Opções da tela e qualidade", listOf(
                 Pair("Proporção da tela", { showMenu("Proporção da tela", aspectMenu()) }),
                 Pair("Qualidade", { showMenu("Qualidade", videoMenu()) })
             ))
         })
-        btnWrap.addView(btnRow, FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP, Gravity.CENTER))
+        btnWrap.addView(btnRow, FrameLayout.LayoutParams(if (movie) Ui.WRAP else Ui.MATCH, Ui.WRAP, Gravity.CENTER))
         bottom.addView(btnWrap, LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP).apply { topMargin = Ui.dp(this@PlayerActivity, 6f) })
         val hint = Ui.text(this, "◀ ▶ voltam/avançam 10s     OK pausa     ▼ ▼ opções da tela, áudio e qualidade", 12f, false, 0xFF8E8E96.toInt())
         pausedTv = Ui.text(this, "Pausado", 15f, false, 0xFFA3A3AB.toInt())
@@ -1053,11 +1056,11 @@ class PlayerActivity : Activity() {
         if (kind == K_LIVE) {
             val min = intArrayOf(25000, 30000, 40000)[lv]
             val max = intArrayOf(50000, 60000, 70000)[lv]
-            b.setBufferDurationsMs(min, max, intArrayOf(2500, 3500, 5000)[lv], intArrayOf(5000, 7000, 10000)[lv])
+            b.setBufferDurationsMs(min, max, intArrayOf(800, 1000, 1200)[lv], intArrayOf(5000, 7000, 10000)[lv])
         } else {
             val min = intArrayOf(25000, 40000, 60000)[lv]
             val max = intArrayOf(60000, 90000, 120000)[lv]
-            b.setBufferDurationsMs(min, max, intArrayOf(2500, 4000, 6000)[lv], intArrayOf(5000, 8000, 12000)[lv])
+            b.setBufferDurationsMs(min, max, intArrayOf(1000, 1500, 2000)[lv], intArrayOf(5000, 8000, 12000)[lv])
         }
         // limite de memória: nunca passa de ~35% da memória do app (evita fechar o app em TV box fraca)
         val heap = Runtime.getRuntime().maxMemory()
