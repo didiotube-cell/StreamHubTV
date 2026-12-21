@@ -1,6 +1,6 @@
 {
-  "versionCode": 76,
-  "versionName": "8.3",
-  "apk_url": "https://github.com/didiotube-cell/StreamHubTV/releases/download/build-76/DnetTV-8.3-76.apk",
-  "notes": "Update PlayerActivity.kt"
+  "versionCode": 77,
+  "versionName": "8.4",
+  "apk_url": "https://github.com/didiotube-cell/StreamHubTV/releases/download/build-77/DnetTV-8.4-77.apk",
+  "notes": "Bump version code and version name to 77 and 8.4"
 }
