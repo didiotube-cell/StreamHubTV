@@ -11,14 +11,20 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.VideoView
 
-/** Abertura animada (res/raw/abertura_dnet.mp4). OK ou Voltar pulam. */
+/** Abertura animada (res/raw/abertura_dnet.mp4), só na abertura a frio do app. OK ou Voltar pulam. */
 class SplashActivity : Activity() {
     private var saiu = false
 
+    companion object {
+        // vive enquanto o processo do app existir; zera quando o app é fechado de verdade
+        private var jaTocou = false
+    }
+
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        // app já aberto por baixo: volta para onde estava, sem repetir a abertura
-        if (!isTaskRoot) { finish(); return }
+        // app ainda vivo em segundo plano: entra direto, sem repetir a abertura
+        if (jaTocou) { abrirApp(); return }
+        jaTocou = true
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val video = VideoView(this)
         setContentView(FrameLayout(this).apply {
