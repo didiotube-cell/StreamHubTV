@@ -258,6 +258,7 @@ class PlayerActivity : Activity() {
     private var btnMode = false
     private var downArmed = false   // 1º ▼ mostra a barra; 2º ▼ mostra as opções de baixo
     private var pauseInfoOn = false   // título + sinopse grandes: só depois de 5 s pausado
+    private var infoPeek = false      // ▲ com o vídeo tocando: mostra as informações por 3 s
     private lateinit var titleTv: TextView
     private lateinit var titleLogo: ImageView
     private var logoName = ""
@@ -381,6 +382,7 @@ class PlayerActivity : Activity() {
     }
     private val hideControls = Runnable { if (!btnMode && player?.playWhenReady != false) { controls.visibility = View.GONE; downArmed = false } }
     private val hideHint = Runnable { seekHint.visibility = View.GONE }
+    private val endPeek = Runnable { infoPeek = false; updateOverlayMode() }
     private val hideBanner = Runnable { chanBanner.visibility = View.GONE; liveBar.visibility = View.GONE }
     /** Modo Sono: conta só enquanto o vídeo está tocando e sem nenhum aviso aberto. */
     private val sleepRun = object : Runnable {
@@ -1318,6 +1320,7 @@ class PlayerActivity : Activity() {
     private fun release() {
         ui.removeCallbacks(ticker)
         ui.removeCallbacks(pauseInfoRun)
+        ui.removeCallbacks(endPeek)
         ui.removeCallbacks(sleepRun)
         // nada pendente do player antigo pode disparar no novo (evita temporizadores duplicados e vazamento)
         ui.removeCallbacks(fillRun)
@@ -1400,7 +1403,7 @@ class PlayerActivity : Activity() {
         if (!this::topInfo.isInitialized) return
         val live = kind == K_LIVE
         val paused = player?.playWhenReady == false
-        val big = paused && pauseInfoOn && !live
+        val big = ((paused && pauseInfoOn) || infoPeek) && !live
         topInfo.visibility = if (big) View.VISIBLE else View.GONE
         btnWrap.visibility = if (btnMode && !live) View.VISIBLE else View.GONE   // opções de baixo: só depois do 2º ▼
         val showPlot = big && plotTv.text.isNotEmpty()
@@ -1477,6 +1480,18 @@ class PlayerActivity : Activity() {
             hidePauseInfo()
         }
         showControls()
+    }
+
+    /** ▲ com o vídeo tocando: título, episódio, selos e sinopse aparecem por 3 s e somem; o vídeo não para. */
+    private fun peekInfo() {
+        if (player == null) return
+        fillInfo()
+        infoPeek = true
+        showControls()   // barra de progresso + dicas (e já aplica o modo com as informações)
+        ui.removeCallbacks(hideControls)
+        ui.postDelayed(hideControls, 3000)
+        ui.removeCallbacks(endPeek)
+        ui.postDelayed(endPeek, 3000)
     }
 
     /** Ao pausar: mostra embaixo à esquerda qual série (ou filme) e episódio está passando. */
@@ -2085,6 +2100,8 @@ class PlayerActivity : Activity() {
         showControls()
         btnWrap.visibility = View.VISIBLE
         btnMode = true
+        infoPeek = false
+        ui.removeCallbacks(endPeek)
         updateOverlayMode()
         ui.removeCallbacks(hideControls)
         playBtn.requestFocus()   // o foco começa em Pausar (◀ ▶ andam pelos botões)
@@ -2396,7 +2413,7 @@ class PlayerActivity : Activity() {
         when (code) {
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> if (!live) seek(-10_000)
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> if (!live) seek(10_000)
-            KeyEvent.KEYCODE_DPAD_UP -> if (live) zap(-1) else showControls()
+            KeyEvent.KEYCODE_DPAD_UP -> if (live) zap(-1) else peekInfo()
             KeyEvent.KEYCODE_DPAD_DOWN -> if (live) zap(1) else if (controls.visibility == View.VISIBLE && downArmed) enterButtons() else { downArmed = true; showControls() }
             KeyEvent.KEYCODE_MENU -> openOptions()
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> togglePlay()
