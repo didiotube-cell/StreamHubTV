@@ -2,5 +2,5 @@
   "versionCode": 80,
   "versionName": "8.7",
   "apk_url": "https://github.com/didiotube-cell/StreamHubTV/releases/download/build-80/DnetTV-8.7-80.apk",
-  "notes": "Update SplashActivity.kt"
+  "notes": "Delete app/src/main/java/br/com/streamhub/SplashActivity.kt"
 }
