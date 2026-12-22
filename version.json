@@ -1,6 +1,6 @@
 {
-  "versionCode": 80,
-  "versionName": "8.7",
-  "apk_url": "https://github.com/didiotube-cell/StreamHubTV/releases/download/build-80/DnetTV-8.7-80.apk",
-  "notes": "Delete app/src/main/java/br/com/streamhub/SplashActivity.kt"
+  "versionCode": 81,
+  "versionName": "8.8",
+  "apk_url": "https://github.com/didiotube-cell/StreamHubTV/releases/download/build-81/DnetTV-8.8-81.apk",
+  "notes": "Change git pull strategy to use 'theirs' option"
 }
