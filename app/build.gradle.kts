@@ -65,5 +65,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-dash:1.3.1")
     implementation("androidx.media3:media3-ui:1.3.1")
     implementation("io.coil-kt:coil:2.6.0")
+    // necessário para o CrossfadeDrawable do Coil (Animatable2Compat)
+    implementation("androidx.vectordrawable:vectordrawable-animated:1.1.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }
