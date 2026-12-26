@@ -1,6 +1,6 @@
 {
-  "versionCode": 81,
-  "versionName": "8.8",
-  "apk_url": "https://github.com/didiotube-cell/StreamHubTV/releases/download/build-81/DnetTV-8.8-81.apk",
-  "notes": "Change git pull strategy to use 'theirs' option"
+  "versionCode": 82,
+  "versionName": "8.9",
+  "apk_url": "https://github.com/didiotube-cell/StreamHubTV/releases/download/build-82/DnetTV-8.9-82.apk",
+  "notes": "Add files via upload"
 }
