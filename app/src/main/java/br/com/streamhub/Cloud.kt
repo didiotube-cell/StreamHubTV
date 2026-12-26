@@ -163,7 +163,7 @@ object Cloud {
                     // OUTRA conta entrando neste aparelho: limpa os dados locais da conta anterior (senão os perfis dela vazariam para esta)
                     if (lastUid.isNotEmpty() && lastUid != newUid) Store.clearUserState(app)
                     // "ainda não sincronizado" começa do zero para esta sessão
-                    prefs(app).edit().remove("last_remote").remove("dirty").putString("last_uid", newUid).apply()
+                    prefs(app).edit().remove("last_remote").remove("dirty").remove("light_only").putString("last_uid", newUid).apply()
                     saveSession(app, JSONObject(r.body), email)
                     null
                 } else friendly(r)
@@ -224,12 +224,14 @@ object Cloud {
     }
 
     /** Chamado pelo [Store] a cada mudança de dados do usuário: marca como "pendente" e envia daqui a pouco. */
-    fun changed(c: Context) {
+    fun changed(c: Context, light: Boolean = false) {
         val app = c.applicationContext
         if (!loggedIn(app) || !configured) return
         appCtx = app
         changeSeq.incrementAndGet()
-        prefs(app).edit().putBoolean("dirty", true).apply()
+        // "light" = só o último canal mudou: num conflito, não pode trazer de volta favoritos/histórico apagados noutro aparelho
+        val onlyLight = light && (!prefs(app).getBoolean("dirty", false) || prefs(app).getBoolean("light_only", false))
+        prefs(app).edit().putBoolean("dirty", true).putBoolean("light_only", onlyLight).apply()
         // não reinicia a contagem a cada mudança (o progresso do filme muda toda hora): envia no máximo a cada PUSH_DELAY_MS
         if (pushPending) return
         pushPending = true
@@ -309,6 +311,14 @@ object Cloud {
                     profiles = countLists(st)
                     err = try { push(c, uid, tok, st, seq0) } catch (e: Exception) { netMsg(e) }
                 }
+                // aqui só mudou o último canal e a nuvem tem novidades: a nuvem vale; o canal mais recente é mantido
+                dirty && p.getBoolean("light_only", false) && lastRemote > 0L -> {
+                    Store.importState(c, remoteData)   // importState só troca o último canal se o da nuvem for mais novo
+                    val st = Store.exportState(c)
+                    profiles = countLists(st)
+                    err = try { push(c, uid, tok, st, seq0) } catch (e: Exception) { netMsg(e) }
+                    changedLocal = true
+                }
                 // pendente aqui e a nuvem também mudou (ou 1º login neste aparelho): junta os dois e envia
                 dirty || lastRemote == 0L -> {
                     val local = Store.exportState(c)
@@ -334,7 +344,7 @@ object Cloud {
         val r = http("PATCH", docUrl(uid), body, tok)
         if (r.code in 200..299) {
             val e = prefs(c).edit().putLong("last_remote", now).putLong("last_sync_at", now)
-            if (changeSeq.get() == seq) e.putBoolean("dirty", false)   // mudou algo durante o envio? continua pendente
+            if (changeSeq.get() == seq) e.putBoolean("dirty", false).remove("light_only")   // mudou algo durante o envio? continua pendente
             e.apply()
             return null
         }
@@ -436,6 +446,20 @@ object Cloud {
             while (ks.hasNext()) { val k = ks.next(); sl.put(k, o.opt(k)) }
         }
         out.put("sleep", sl)
+
+        // último canal por perfil: vale o mais recente
+        val ll = JSONObject()
+        for (src in listOf(remote, local)) {
+            val o = src.optJSONObject("last_live") ?: continue
+            val ks = o.keys()
+            while (ks.hasNext()) {
+                val k = ks.next()
+                val v = o.optJSONObject(k) ?: continue
+                val old = ll.optJSONObject(k)
+                if (old == null || v.optLong("t") > old.optLong("t")) ll.put(k, v)
+            }
+        }
+        out.put("last_live", ll)
 
         // controle dos pais: o que já estiver ligado na nuvem vale
         val rp = remote.has("parental")

@@ -23,6 +23,7 @@ class Item(
     var meta: String = ""
     var cast: String = ""
     var extraLoaded: Boolean = false
+    var archiveDays: Int = 0     // dias de replay (catch-up) do canal; 0 = sem replay
 }
 
 class Extra(val plot: String, val backdrop: String, val trailer: String, val meta: String, val cast: String = "")

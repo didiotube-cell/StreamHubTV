@@ -217,10 +217,10 @@ class PlayerActivity : Activity() {
         private const val LIVE_STALL_MS = 7_000L        // canal ao vivo preso carregando por mais que isso = reconecta
         private const val LIVE_RETRIES = 3              // reconexões por link antes de ir para o link reserva
 
-        fun start(c: Context, key: String, title: String, poster: String, url: String, kind: Int, grp: String = "", fromCh: Boolean = false) {
+        fun start(c: Context, key: String, title: String, poster: String, url: String, kind: Int, grp: String = "", fromCh: Boolean = false, replay: Boolean = false) {
             c.startActivity(Intent(c, PlayerActivity::class.java)
                 .putExtra("key", key).putExtra("title", title).putExtra("poster", poster)
-                .putExtra("url", url).putExtra("kind", kind).putExtra("grp", grp).putExtra("fromCh", fromCh))
+                .putExtra("url", url).putExtra("kind", kind).putExtra("grp", grp).putExtra("fromCh", fromCh).putExtra("replay", replay))
         }
     }
 
@@ -302,6 +302,7 @@ class PlayerActivity : Activity() {
     private var url = ""
     private var grp = ""
     private var kind = K_MOVIE
+    private var replay = false   // gravação (catch-up): avança/volta como filme, mas não entra no histórico
     private val cands = ArrayList<MediaItem>()
     private var idx = 0
     private var aspect = 0
@@ -428,6 +429,7 @@ class PlayerActivity : Activity() {
         sleepOn = pid.isNotEmpty() && Store.sleepOn(this, pid)
         sleepLimitMs = Store.sleepMin(this, pid) * 60_000L
         kind = intent.getIntExtra("kind", K_MOVIE)
+        replay = intent.getBooleanExtra("replay", false)
         level = Store.antiLevel(this)
         buildCands()
 
@@ -816,6 +818,8 @@ class PlayerActivity : Activity() {
             cands.add(MediaItem.fromUri(url.removeSuffix(".m3u8") + ".ts"))
             cands.add(MediaItem.fromUri(url))
         } else cands.add(MediaItem.fromUri(url))
+        // replay: se o HLS falhar, tenta o mesmo trecho em .ts (nem todo servidor oferece os dois)
+        if (replay && url.endsWith(".m3u8")) cands.add(MediaItem.fromUri(url.removeSuffix(".m3u8") + ".ts"))
         if (kind == K_LIVE) cands.add(MediaItem.Builder().setUri(url).setMimeType(MimeTypes.APPLICATION_M3U8).build())
     }
 
@@ -833,7 +837,7 @@ class PlayerActivity : Activity() {
         Presence.start(this) {
             val nome = if (kind == K_SERIES && Session.queueTitle.isNotEmpty() && !title.contains(Session.queueTitle))
                 Session.queueTitle + " – " + title else title
-            Pair(nome, kind)
+            Pair(nome, if (replay) K_LIVE else kind)
         }
     }
 
@@ -1024,7 +1028,7 @@ class PlayerActivity : Activity() {
         idx = if (resumeIdx in cands.indices) resumeIdx else 0
         resumeIdx = -1
         prevState = Player.STATE_IDLE
-        val saved = if (kind != K_LIVE) Store.getPos(this, key) else 0L
+        val saved = if (kind != K_LIVE && !replay) Store.getPos(this, key) else 0L
         val startPos = when {
             resumeAt != C.TIME_UNSET -> resumeAt
             saved > 10_000 -> saved
@@ -1345,7 +1349,7 @@ class PlayerActivity : Activity() {
 
     private fun save() {
         val p = player ?: return
-        if (kind == K_LIVE) return
+        if (kind == K_LIVE || replay) return
         val pos = p.currentPosition
         val dur = p.duration
         if (dur > 0 && pos > dur * 0.95) {
@@ -1412,9 +1416,9 @@ class PlayerActivity : Activity() {
         btnWrap.visibility = if (btnMode && !live) View.VISIBLE else View.GONE   // opções de baixo: só depois do 2º ▼
         val showPlot = big && plotTv.text.isNotEmpty()
         plotTv.visibility = if (showPlot) View.VISIBLE else View.GONE
-        badgeRow.visibility = if (big) View.VISIBLE else View.GONE
+        badgeRow.visibility = if (big && !replay) View.VISIBLE else View.GONE
         centerPause.visibility = if (paused && !live) View.VISIBLE else View.GONE
-        if (big) fillBadges()
+        if (big && !replay) fillBadges()
     }
 
     /** Classificação, qualidade, áudio e gêneros (TMDB + o que está tocando agora). */
@@ -2122,7 +2126,7 @@ class PlayerActivity : Activity() {
 
     /** Troca o nome em texto pela arte do nome (TMDB) quando existir; a série usa o nome da série, não o do episódio. */
     private fun updateTitleLogo() {
-        if (kind == K_LIVE) { titleLogo.visibility = View.GONE; titleTv.visibility = View.VISIBLE; return }
+        if (kind == K_LIVE || replay) { titleLogo.visibility = View.GONE; titleTv.visibility = View.VISIBLE; return }
         val name = if (kind == K_SERIES) Session.queueTitle.ifEmpty { title } else title
         if (name == logoName) return   // já é o logo (ou o texto) deste título
         logoName = name
@@ -2161,7 +2165,7 @@ class PlayerActivity : Activity() {
         epTv.visibility = if (ep.isEmpty()) View.GONE else View.VISIBLE
         plotTv.text = plot
         plotTv.visibility = if (plot.isEmpty()) View.GONE else View.VISIBLE
-        infoLabel.text = if (kind == K_SERIES) "•  SÉRIE" else "•  FILME"
+        infoLabel.text = if (replay) "•  REPLAY" else if (kind == K_SERIES) "•  SÉRIE" else "•  FILME"
         infoLabel.visibility = if (kind == K_LIVE) View.GONE else View.VISIBLE
         if (this::nextEpBtn.isInitialized) nextEpBtn.visibility = if (kind == K_SERIES && nextEpisode() != null) View.VISIBLE else View.GONE
         if (this::epBtn.isInitialized) epBtn.visibility = if (kind == K_SERIES && Session.queue.isNotEmpty()) View.VISIBLE else View.GONE

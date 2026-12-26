@@ -53,7 +53,10 @@ object Store {
 
     fun setLastLive(c: Context, profile: String, key: String, group: String) {
         if (profile.isEmpty() || key.isEmpty()) return
-        p(c).edit().putString("last_live_$profile", key).putString("last_live_grp_$profile", group).apply()
+        if (lastLive(c, profile) == Pair(key, group)) return
+        p(c).edit().putString("last_live_$profile", key).putString("last_live_grp_$profile", group)
+            .putLong("lastat_$profile", System.currentTimeMillis()).apply()
+        Cloud.changed(c, light = true)
     }
 
     // ---------- favoritos ----------
@@ -271,6 +274,15 @@ object Store {
             }
         }
         o.put("sleep", sl)
+        val ll = JSONObject()
+        for ((k, v) in p(c).all) {
+            if (k.startsWith("last_live_") && !k.startsWith("last_live_grp_") && v is String) {
+                val id = k.removePrefix("last_live_")
+                ll.put(id, JSONObject().put("k", v).put("g", p(c).getString("last_live_grp_$id", "") ?: "")
+                    .put("t", p(c).getLong("lastat_$id", 0L)))
+            }
+        }
+        o.put("last_live", ll)
         o.put("parental", parentalOn(c))
         o.put("pin", pin(c))
         return o
@@ -281,7 +293,8 @@ object Store {
         val e = p(c).edit()
         for (k in p(c).all.keys) {
             if (k == "lists" || k == "active" || k == "favs" || k == "hist" || k == "ratings" || k == "watched" ||
-                k.startsWith("series_done_") || k.startsWith("sleep_on_") || k.startsWith("sleep_min_")) e.remove(k)
+                k.startsWith("series_done_") || k.startsWith("sleep_on_") || k.startsWith("sleep_min_") ||
+                k.startsWith("last_live_") || k.startsWith("lastat_")) e.remove(k)
         }
         e.remove("parental").remove("pin")
         e.apply()
@@ -309,6 +322,16 @@ object Store {
                 val k = ks.next()
                 val x = sl.optJSONObject(k) ?: continue
                 e.putBoolean("sleep_on_$k", x.optBoolean("on")).putInt("sleep_min_$k", x.optInt("min", 60))
+            }
+        }
+        o.optJSONObject("last_live")?.let { ll ->
+            val ks = ll.keys()
+            while (ks.hasNext()) {
+                val id = ks.next()
+                val x = ll.optJSONObject(id) ?: continue
+                // só troca se o que veio for mais novo que o deste aparelho
+                if (x.optString("k").isNotEmpty() && (!p(c).contains("last_live_$id") || x.optLong("t") > p(c).getLong("lastat_$id", 0L)))
+                    e.putString("last_live_$id", x.optString("k")).putString("last_live_grp_$id", x.optString("g")).putLong("lastat_$id", x.optLong("t"))
             }
         }
         if (o.has("parental")) e.putBoolean("parental", o.optBoolean("parental"))

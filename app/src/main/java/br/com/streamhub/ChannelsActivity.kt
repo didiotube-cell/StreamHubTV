@@ -1,6 +1,7 @@
 package br.com.streamhub
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.drawable.ClipDrawable
@@ -748,7 +749,8 @@ class ChannelsActivity : Activity() {
             }
         }
         if (out.isEmpty()) out.add("AO VIVO")
-        return out.take(4)
+        val chips = out.take(4)
+        return if (x.archiveDays > 0) chips + "⟲ REPLAY ${x.archiveDays}D" else chips
     }
 
     private fun paintFav(on: Boolean) {
@@ -827,6 +829,13 @@ class ChannelsActivity : Activity() {
         }
         Toast.makeText(this, "Carregando guia…", Toast.LENGTH_SHORT).show()
         Net.extra.execute {
+            if (x.archiveDays > 0) {
+                val past = try { Loader.archiveList(inf, x) } catch (ex: Exception) { emptyList() }
+                if (past.isNotEmpty()) {
+                    Net.ui.post { if (!isFinishing && !isDestroyed) showReplayGuide(x, past) }
+                    return@execute
+                }
+            }
             val list = try { Loader.epgList(inf, x, 10) } catch (ex: Exception) { emptyList() }
             Net.ui.post {
                 if (isFinishing) return@post
@@ -845,6 +854,42 @@ class ChannelsActivity : Activity() {
                 }
             }
         }
+    }
+
+    // ---------- replay (catch-up) ----------
+    /** Lista rolável: ⟲ abre a gravação; o programa no ar abre o ao vivo. */
+    private fun showReplayGuide(x: Item, list: List<Replay>) {
+        val day = SimpleDateFormat("EEE dd/MM  HH:mm", Locale.getDefault())
+        val now = System.currentTimeMillis() / 1000
+        val labels = list.map { r ->
+            val mark = if (r.end <= now) "⟲  " else if (r.start <= now) "●  " else "     "
+            mark + day.format(Date(r.start * 1000)) + "   " + r.title
+        }.toTypedArray()
+        val d = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(x.title + " — Guia e replay")
+            .setItems(labels) { _, i ->
+                val r = list[i]
+                val t = System.currentTimeMillis() / 1000
+                when {
+                    r.end <= t && r.saved -> playReplay(x, r)
+                    r.start <= t && r.end > t -> openChannel(x)
+                    else -> Toast.makeText(this, "Este programa ainda não está disponível", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Fechar", null)
+            .show()
+        val cur = list.indexOfFirst { it.end > now }
+        d.listView.setSelection(if (cur < 0) list.size - 1 else maxOf(0, cur - 1))
+    }
+
+    /** Fecha a prévia ANTES de abrir a gravação (nunca há dois streams); ao voltar, o ao vivo é retomado. */
+    private fun playReplay(x: Item, r: Replay) {
+        val inf = Session.info ?: return
+        resumeKey = x.key
+        rememberLast(x)
+        releasePlayer()
+        PlayerActivity.start(this, x.key + "|replay|" + r.start, x.title + " – " + r.title, x.poster,
+            Loader.timeshiftUrl(inf, x, r), K_MOVIE, groups[catIdx].first, replay = true)
     }
 
     // ---------- ciclo de vida ----------
