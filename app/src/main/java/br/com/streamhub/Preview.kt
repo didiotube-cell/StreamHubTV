@@ -3,6 +3,7 @@ package br.com.streamhub
 import android.app.Activity
 import android.graphics.Color
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.widget.FrameLayout
@@ -42,7 +43,7 @@ class PreviewHost(private val act: Activity) {
         fun ok() {
             Net.ui.post {
                 if (t == token) {
-                    web?.animate()?.alpha(1f)?.setDuration(TrailerFx.FADE_MS)?.withEndAction { try { web?.invalidate() } catch (e: Exception) { } }?.start()
+                    web?.animate()?.alpha(1f)?.setDuration(TrailerFx.FADE_MS)?.setInterpolator(DecelerateInterpolator())?.withEndAction { try { web?.invalidate() } catch (e: Exception) { } }?.start()
                     onVisible?.invoke(true)
                     // depois do fade, esconde a capa para ela nunca ficar por cima do vídeo
                     Net.ui.postDelayed({ if (t == token) cover?.visibility = View.INVISIBLE }, 450)
@@ -92,7 +93,8 @@ class PreviewHost(private val act: Activity) {
 
     /** Libera tudo (ao fechar a tela). */
     fun release() {
-        stop()
+        released = true
+        stopInternal(false)
         val w = spare ?: return
         spare = null
         try {
@@ -107,7 +109,7 @@ class PreviewHost(private val act: Activity) {
 
     /** [visible] avisa quando o vídeo aparece (true) e quando some (false), para esconder/mostrar o nome do cartão. */
     fun play(parent: FrameLayout, id: String, sound: Boolean, index: Int, visible: ((Boolean) -> Unit)? = null, coverView: View? = null) {
-        stop()
+        stopInternal(false)   // troca direto de trailer: recicla o WebView na hora (sem fade) para reaproveitá-lo
         cover = coverView
         if (id.isEmpty() || act.isFinishing) return
         onVisible = visible
@@ -134,27 +136,41 @@ class PreviewHost(private val act: Activity) {
         }
     }
 
-    fun stop() {
+    private var released = false
+
+    /** Para a prévia: a capa já está por baixo e o vídeo some em fade curto (sem corte seco). O som para na hora. */
+    fun stop() = stopInternal(true)
+
+    private fun stopInternal(fade: Boolean) {
         token++
         cover?.visibility = View.VISIBLE
         cover = null
         val cb = onVisible
         onVisible = null
-        val w = web
-        if (w == null) return
+        val w = web ?: return
+        val h = holder
+        web = null
+        holder = null
         cb?.invoke(false)
+        try { w.evaluateJavascript("try{pl.pauseVideo();pl.stopVideo();}catch(e){}", null) } catch (e: Exception) { }
+        w.animate().cancel()
+        if (fade && !released && w.alpha > 0.3f) {
+            w.animate().alpha(TrailerFx.HIDDEN_ALPHA).setDuration(140).setInterpolator(DecelerateInterpolator()).start()
+            // a limpeza não depende do fim da animação (se a tela fechar no meio, ela roda do mesmo jeito)
+            Net.ui.postDelayed({ recycle(w, h) }, 160)
+        } else recycle(w, h)
+    }
+
+    private fun recycle(w: WebView, h: FrameLayout?) {
         try {
             w.animate().cancel()
-            holder?.removeView(w)
+            h?.removeView(w)
             w.stopLoading()
-            w.evaluateJavascript("try{pl.pauseVideo();pl.stopVideo();}catch(e){}", null)
             w.loadUrl("about:blank")
             w.onPause()
             // guarda o WebView limpo para o próximo trailer (se já houver um guardado, este é descartado)
-            if (spare == null) spare = w else { w.clearCache(true); w.destroy() }
+            if (!released && spare == null) spare = w else { w.clearCache(true); w.destroy() }
         } catch (e: Exception) { }
-        web = null
-        holder = null
     }
 
     /** Liga/desliga o som do trailer que está tocando (sem recarregar). Devolve o novo estado. */

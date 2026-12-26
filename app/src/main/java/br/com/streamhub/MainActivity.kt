@@ -1996,6 +1996,7 @@ class MainActivity : Activity(), PageHost {
         if (pos < 0 || pos == lastAligned) return
         lastAligned = pos
         clearTries = 0
+        startTrim(700)
         if (pos <= 0) pinnedHeroView?.clipBounds = null else scheduleClear(420)
         if (pos > 0) {
             preview.stop()
@@ -2032,6 +2033,40 @@ class MainActivity : Activity(), PageHost {
     }
 
     private var lastRowScrollAt = 0L
+
+    // ---------- aparo do destaque, quadro a quadro ----------
+    // Antes o corte da borda do destaque só era conferido 420 ms depois da troca de fila: a borda do retângulo aparecia "estalando".
+    // Agora, enquanto a página rola e o zoom assenta, o corte é recalculado a cada quadro da tela (conta barata, só posições).
+    private var trimUntil = 0L
+    private val trimFrame = object : android.view.Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            trimHeroNow()
+            if (SystemClock.uptimeMillis() < trimUntil && homeShown && !isFinishing && !isDestroyed)
+                android.view.Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
+
+    private fun startTrim(ms: Long) {
+        val running = SystemClock.uptimeMillis() < trimUntil
+        trimUntil = SystemClock.uptimeMillis() + ms
+        if (!running) android.view.Choreographer.getInstance().postFrameCallback(trimFrame)
+    }
+
+    private fun trimHeroNow() {
+        val rv = pageRv ?: return
+        val hero = pinnedHeroView ?: return
+        if (hero.height <= 0) return
+        val f = currentFocus
+        if (lastAligned <= 0 || f == null || rv.findContainingItemView(f) == null) {
+            if (hero.clipBounds != null) hero.clipBounds = null
+            return
+        }
+        val fl = IntArray(2); f.getLocationOnScreen(fl)
+        val hl = IntArray(2); hero.getLocationOnScreen(hl)
+        val over = hl[1] + hero.height - fl[1]
+        val want = if (over > 0 && over <= Ui.dp(this, 48f)) android.graphics.Rect(0, 0, hero.width, hero.height - over - Ui.dp(this, 1f)) else null
+        if (want != hero.clipBounds) hero.clipBounds = want
+    }
 
     /** Onde termina o mural fixo, em coordenadas da lista (medido na tela; sem mural usa a conta antiga). */
     private fun heroBottomPx(): Int {
@@ -2095,6 +2130,7 @@ class MainActivity : Activity(), PageHost {
     override fun onCardFocused(c: Card) {
         // os dados extras do cartão são buscados pelo próprio cartão; aqui o destaque fixo passa a mostrar a capa em foco
         val ad = pageAd ?: return
+        startTrim(500)
         if (ad.pinnedHero) scheduleClear(460)   // com o zoom do foco assentado, confere se a borda de cima não ficou sob o mural
         if (!ad.hasHero || !ad.pinnedHero || tab == 5) return
         heroFollowRun?.let { Net.ui.removeCallbacks(it) }

@@ -53,6 +53,8 @@ object FocusFx {
     val BORDER_COLOR: Int = 0xFFFFFFFF.toInt()
     const val SCROLL_MS = 300
     const val SCROLL_FAST_MS = 220
+    /** Duração (ms) da troca de banner/fundo (crossfade curto). */
+    const val FADE_MS = 200
     val EASE = PathInterpolator(0.22f, 1f, 0.36f, 1f)
 }
 
@@ -456,10 +458,10 @@ class CardAdapter(
         vh.bannerUrl = url
         vh.artBd = true
         vh.img.scaleType = ImageView.ScaleType.CENTER_CROP
-        val keep = vh.img.drawable
+        val keep = vh.img.drawable.let { (it as? coil.drawable.CrossfadeDrawable)?.end ?: it }   // se ainda estava no meio de um fade, parte só da imagem de destino (sem empilhar fantasmas)
         vh.img.load(url) {
             size(vh.expW, vh.h)
-            if (fade) crossfade(160) else crossfade(false)
+            if (fade) crossfade(FocusFx.FADE_MS) else crossfade(false)
             placeholder(keep)
             listener(onError = { _, _ -> if (vh.root.isFocused && vh.card === cd) { vh.bannerUrl = ""; vh.artBd = false; showPoster(vh, cd) } })
         }
@@ -549,10 +551,10 @@ class CardAdapter(
                 vh.bannerUrl = url
                 vh.artBd = true
                 vh.img.scaleType = ImageView.ScaleType.CENTER_CROP
-                val keep = vh.img.drawable
+                val keep = vh.img.drawable.let { (it as? coil.drawable.CrossfadeDrawable)?.end ?: it }   // se ainda estava no meio de um fade, parte só da imagem de destino (sem empilhar fantasmas)
                 vh.img.load(url) {
                     size(vh.expW, vh.h)
-                    if (fade) crossfade(160) else crossfade(false)
+                    if (fade) crossfade(FocusFx.FADE_MS) else crossfade(false)
                     placeholder(keep)
                 }
             }
@@ -761,8 +763,10 @@ class CardAdapter(
             })
             addState(intArrayOf(), Ui.rect(c, Color.TRANSPARENT, 8f))
             setEnterFadeDuration(0)
-            setExitFadeDuration(0)
+            setExitFadeDuration(140)   // a borda some enquanto o cartão volta ao tamanho (antes sumia de uma vez)
         }
+        // o contorno arredondado acompanha a largura nova do cartão (sem cantos quadrados/cortes durante a abertura e o fechamento)
+        root.addOnLayoutChangeListener { v, l, t, r, b, ol, ot, or2, ob -> if (r - l != or2 - ol || b - t != ob - ot) v.invalidateOutline() }
         val img = ImageView(c)
         val fitLogo = wide && !big
         img.scaleType = if (fitLogo) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
@@ -951,13 +955,31 @@ class CardAdapter(
         super.onViewRecycled(h)
     }
 
+    /** Linha saiu da tela no meio de uma animação: o cartão que não está em foco volta ao estado normal (sem ficar meio escalado ao reaparecer). */
+    override fun onViewDetachedFromWindow(h: VH) {
+        if (!h.root.isFocused) {
+            h.outer.animate().cancel()
+            h.outer.scaleX = 1f
+            h.outer.scaleY = 1f
+            h.outer.translationZ = 0f
+            h.titleTv.animate().cancel()
+            h.logo?.animate()?.cancel()
+        }
+        super.onViewDetachedFromWindow(h)
+    }
+
     override fun getItemCount() = cards.size
 }
 
 /** Cartão grande de destaque no começo da página (cantos arredondados, botões Assistir / Mais informações). */
 class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
-    private val img = ImageView(c)
-    val coverView: View get() = img
+    private val img = ImageView(c)    // camada A do fundo
+    private val img2 = ImageView(c)   // camada B do fundo (a nova imagem entra aqui e dissolve por cima)
+    private val bgBox = FrameLayout(c)   // as duas camadas juntas (é a "capa" que o trailer esconde)
+    private var front: ImageView = img
+    private var bgToken = 0
+    val coverView: View get() = bgBox
+    private val textCol = LinearLayout(c)   // bloco de textos (FILME/SÉRIE, nome, dados, sinopse)
     private val tag = Ui.text(c, "", 12f, true, 0xFFB9B9B9.toInt())
     private val title = Ui.text(c, "", 44f, true, Color.WHITE)
     private val logoIv = ImageView(c)   // arte do nome (TMDB) no lugar do texto
@@ -975,10 +997,14 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
         val dm = c.resources.displayMetrics
         setBackgroundColor(0xFF101015.toInt())   // destaque de ponta a ponta (sem cantos arredondados), como no modelo
         img.scaleType = ImageView.ScaleType.CENTER_CROP
+        img2.scaleType = ImageView.ScaleType.CENTER_CROP
+        img2.alpha = 0f
+        bgBox.addView(img, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        bgBox.addView(img2, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
         // O banner do TMDB é 16:9. Antes ele era centralizado numa faixa bem mais larga que alta (cortava ~45% da altura, inclusive
         // cabeças e rostos). Agora a imagem ocupa o quadro 16:9 inteiro, ancorada no TOPO do mural: aparece sem zoom extra e o que
         // sobra fica embaixo, onde o mural já escurece para as filas.
-        addView(img, FrameLayout.LayoutParams(Ui.MATCH, (dm.widthPixels * 9f / 16f).toInt(), Gravity.TOP))
+        addView(bgBox, FrameLayout.LayoutParams(Ui.MATCH, (dm.widthPixels * 9f / 16f).toInt(), Gravity.TOP))   // os degradês de leitura (esquerda e embaixo) vêm DEPOIS e ficam sempre por cima
         val left = View(c)
         left.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xF2000000.toInt(), 0x99000000.toInt(), 0x00000000))
         addView(left, FrameLayout.LayoutParams((dm.widthPixels * 0.68f).toInt(), Ui.MATCH, Gravity.START))
@@ -986,7 +1012,7 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
         bottom.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x00141414, Ui.BG))   // some suave no fundo da página
         addView(bottom, FrameLayout.LayoutParams(Ui.MATCH, (dm.heightPixels * 0.34f).toInt(), Gravity.BOTTOM))
 
-        val col = LinearLayout(c)
+        val col = textCol
         col.orientation = LinearLayout.VERTICAL
         col.setPadding(Ui.dp(c, 40f), 0, 0, Ui.dp(c, 22f))
         val k = ((dm.heightPixels / dm.density) / 640f).coerceIn(0.74f, 1f)
@@ -1046,6 +1072,10 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
 
     fun bind(hr: Card) {
         val keepLogo = card === hr && logoOwner === hr && logoIv.visibility == View.VISIBLE
+        val changed = card !== hr
+        // troca de título: o bloco de textos some e só volta (fade curto) com tudo já trocado, sem dois textos misturados
+        textCol.animate().cancel()
+        if (changed) textCol.alpha = 0f else textCol.alpha = 1f
         card = hr
         title.maxLines = 2
         plot.maxLines = 3
@@ -1058,23 +1088,26 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
         title.text = Tmdb.clean(hr.title).first.ifEmpty { hr.title }
         // o nome aparece com a ARTE DO NOME do TMDB (o logotipo estilizado do título); se o título não tiver arte, fica o texto (fonte do TMDB)
         title.visibility = if (keepLogo) View.GONE else View.VISIBLE
-        if (!keepLogo) { logoIv.visibility = View.GONE; logoOwner = null }
+        if (!keepLogo) { logoIv.animate().cancel(); logoIv.alpha = 1f; logoIv.visibility = View.GONE; logoOwner = null }
         loadLogo(hr)
         meta.text = cardMeta(hr).replace("  ·  ", "  •  ")
         plot.text = itm?.plot ?: ""
         plot.visibility = if (plot.text.isEmpty()) View.GONE else View.VISIBLE
         cert.visibility = View.GONE
-        if (hr.kind == K_LIVE) { showHero(hr, null); return }
+        if (hr.kind == K_LIVE) { showHero(hr, null); revealText(); return }
         // nome, ano, duração, gêneros, classificação e sinopse em português vindos do TMDB (trocam os da lista quando chegam)
         val ti = Tmdb.peekInfo(context, cardTitle(hr), cardKind(hr))
-        if (ti != null) applyInfo(ti)
-        else Tmdb.info(context, cardTitle(hr), cardKind(hr), 1) { r -> if (card === hr) applyInfo(r) }
+        if (ti != null) { applyInfo(ti); revealText() }
+        else {
+            Tmdb.info(context, cardTitle(hr), cardKind(hr), 1) { r -> if (card === hr) { applyInfo(r); revealText() } }
+            postDelayed({ if (card === hr) revealText() }, 450)   // se o TMDB demorar, mostra os textos da lista assim mesmo
+        }
         val tb = Tmdb.peekBasic(context, cardTitle(hr), cardKind(hr))
         if (tb != null) showHero(hr, tb)
         else {
-            // o destaque espera o TMDB responder (não mostra a imagem da lista antes); se a rede falhar, usa a da lista
+            // o destaque espera o TMDB responder (não mostra a imagem da lista antes); se a rede falhar, usa a da lista.
+            // A imagem anterior fica na tela até a nova chegar (sem piscar preto) e a troca é uma dissolvência única.
             lastUrl = ""
-            img.setImageDrawable(null)
             Tmdb.basic(context, cardTitle(hr), cardKind(hr), 1) { r -> if (card === hr) showHero(hr, r) }
         }
     }
@@ -1089,8 +1122,11 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
                 listener(onSuccess = { _, _ ->
                     if (card === hr) {
                         logoOwner = hr
+                        logoIv.animate().cancel()
+                        logoIv.alpha = 0f
                         logoIv.visibility = View.VISIBLE
                         title.visibility = View.GONE
+                        logoIv.animate().alpha(1f).setDuration(FocusFx.FADE_MS.toLong() * 4 / 5).setInterpolator(DecelerateInterpolator()).start()
                     }
                 })
             }
@@ -1136,21 +1172,65 @@ class HeroCard(c: Context, host: PageHost) : FrameLayout(c) {
         }
     }
 
+    /** Mostra o texto de novo (fade curto) depois de a troca de título estar completa. */
+    private fun revealText() {
+        if (textCol.alpha >= 1f) return
+        textCol.animate().cancel()
+        textCol.animate().alpha(1f).setDuration(FocusFx.FADE_MS.toLong()).setInterpolator(DecelerateInterpolator()).start()
+    }
+
+    private val fadeEase = PathInterpolator(0.4f, 0f, 0.2f, 1f)   // "fast-out-slow-in"
+
+    private fun otherLayer(): ImageView = if (front === img) img2 else img
+
+    /** Termina na hora qualquer dissolvência em andamento: só uma imagem fica visível (nunca 3 empilhadas). */
+    private fun settleHero() {
+        img.animate().cancel()
+        img2.animate().cancel()
+        front.alpha = 1f
+        val o = otherLayer()
+        o.alpha = 0f
+    }
+
     private fun loadHero(urls: List<String>) {
         val first = urls.firstOrNull() ?: ""
         if (first == lastUrl) return
         lastUrl = first
-        if (first.isEmpty()) { img.setImageDrawable(null); return }
-        tryHero(urls, 0)
+        bgToken++
+        if (first.isEmpty()) {
+            settleHero()
+            front.animate().alpha(0f).setDuration(FocusFx.FADE_MS.toLong()).setInterpolator(fadeEase).start()
+            return
+        }
+        tryHero(urls, 0, bgToken)
     }
 
-    private fun tryHero(urls: List<String>, i: Int) {
+    private fun tryHero(urls: List<String>, i: Int, tok: Int) {
+        if (tok != bgToken) return
         val dm = resources.displayMetrics
         val root = urls[0]
-        img.load(urls[i]) {
-            size(dm.widthPixels, (dm.widthPixels * 9f / 16f).toInt()); crossfade(true); allowRgb565(false)
-            listener(onError = { _, _ -> if (lastUrl == root && i + 1 < urls.size) tryHero(urls, i + 1) })
+        settleHero()
+        val back = otherLayer()
+        back.load(urls[i]) {
+            size(dm.widthPixels, (dm.widthPixels * 9f / 16f).toInt()); crossfade(false); allowRgb565(false)
+            listener(
+                onSuccess = { _, _ -> if (tok == bgToken) swapHero(back) },
+                onError = { _, _ -> if (tok == bgToken && lastUrl == root && i + 1 < urls.size) tryHero(urls, i + 1, tok) }
+            )
         }
+    }
+
+    /** A imagem nova (já carregada na camada de trás) dissolve POR CIMA da atual; os degradês de leitura nunca saem da frente. */
+    private fun swapHero(incoming: ImageView) {
+        val old = front
+        if (old === incoming) return
+        bgBox.bringChildToFront(incoming)
+        incoming.alpha = 0f
+        front = incoming
+        incoming.animate().cancel()
+        incoming.animate().alpha(1f).setDuration(FocusFx.FADE_MS.toLong()).setInterpolator(fadeEase)
+            .withEndAction { if (front === incoming) { old.alpha = 0f; old.setImageDrawable(null) } }
+            .start()
     }
 }
 
