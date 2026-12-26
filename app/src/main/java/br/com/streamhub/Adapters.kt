@@ -47,7 +47,7 @@ private val EASE = PathInterpolator(0.2f, 0f, 0f, 1f)
 object FocusFx {
     const val SCALE = 1.04f
     /** Zoom do cartão enquanto o trailer toca. 1f = sem zoom (o vídeo do WebView pode ficar preto em cartão com zoom em algumas TVs). Para manter o zoom, ponha igual a SCALE. */
-    const val TRAILER_SCALE = SCALE   // mesmo tamanho com ou sem trailer (antes encolhia um pouco quando o trailer começava)
+    const val TRAILER_SCALE = 1f   // o retângulo aberto não tem zoom (nem ao focar, nem com trailer): nunca "encolhe" ao mudar de fila
     const val SCALE_MS = 240L
     const val BORDER_DP = 3f
     val BORDER_COLOR: Int = 0xFFFFFFFF.toInt()
@@ -369,7 +369,12 @@ class CardAdapter(
         var small = false                // trailer rodando: nome/logo encolhidos no canto
         var artRun: Runnable? = null
         var bannerUrl = ""               // banner (TMDB) que está no cartão aberto
+        var owner: CardAdapter? = null   // adapter da fila onde a capa está AGORA (o pool é partilhado entre filas)
     }
+
+    /** Posição do cartão que fica aberto nesta fila, mesmo quando o foco está noutra fila. */
+    var openPos = 0
+    private var openVH: VH? = null
 
     private var sharedLabel: TextView? = null
 
@@ -438,7 +443,7 @@ class CardAdapter(
         vh.img.setImageDrawable(null)
         Tmdb.basic(ctx, t, k, 1) { r ->
             if (vh.card === cd) {
-                if (vh.expanded && vh.root.isFocused) applyBanner(vh, cd, r) else loadCover(vh, coverFor(cd, r))
+                if (vh.expanded) applyBanner(vh, cd, r) else loadCover(vh, coverFor(cd, r))
             }
         }
     }
@@ -463,7 +468,7 @@ class CardAdapter(
             size(vh.expW, vh.h)
             if (fade) crossfade(FocusFx.FADE_MS) else crossfade(false)
             placeholder(keep)
-            listener(onError = { _, _ -> if (vh.root.isFocused && vh.card === cd) { vh.bannerUrl = ""; vh.artBd = false; showPoster(vh, cd) } })
+            listener(onError = { _, _ -> if (vh.expanded && vh.card === cd) { vh.bannerUrl = ""; vh.artBd = false; showPoster(vh, cd) } })
         }
         decorate(vh, cd, true)
     }
@@ -568,7 +573,7 @@ class CardAdapter(
             iv.load(Img.artLogo(art.logo)) {
                 size(Ui.dp(ctx, 170f), Ui.dp(ctx, 56f))
                 listener(onSuccess = { _, _ ->
-                    if (vh.root.isFocused && vh.card === cd) {
+                    if (vh.expanded && vh.card === cd) {
                         vh.logoShown = true
                         vh.shade.visibility = View.VISIBLE
                         vh.titleTv.visibility = View.GONE
@@ -663,7 +668,7 @@ class CardAdapter(
         } else if (tb != null && artUrl.isEmpty() && basicUrl.isNotEmpty() && Img.isWarm(basicUrl)) {
             applyBanner(vh, cd, tb, false)
         } else if (tb != null) {
-            val r = Runnable { if (vh.root.isFocused && vh.card === cd) applyBanner(vh, cd, tb) }
+            val r = Runnable { if (vh.expanded && vh.card === cd) applyBanner(vh, cd, tb) }
             vh.grow = r
             // ainda não estava na memória: entra depois que a capa chegou no retângulo (com a tecla segurada espera mais)
             vh.root.postDelayed(r, if (instant) 170L else 230L)
@@ -685,6 +690,51 @@ class CardAdapter(
         decorate(vh, cd, false)
         vh.img.scaleType = if (wide && !big) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
         if (hadBanner) showPoster(vh, cd)
+    }
+
+    private fun canOpen(cd: Card): Boolean {
+        if (!expandable) return false
+        val itm = itemOf(cd)
+        return backdropOf(cd).isNotEmpty() || (itm != null && itm.kind != K_LIVE)
+    }
+
+    /** O foco chegou a [vh]: só agora fecha o cartão que estava aberto NESTA fila (movimento ◀ ▶). */
+    private fun takeOpen(vh: VH) {
+        val old = openVH
+        if (old != null && old !== vh && old.owner === this) old.card?.let { collapse(old, it) }
+        openVH = vh
+        val p = vh.adapterPosition
+        if (p >= 0) openPos = p
+    }
+
+    /** O foco saiu (▲ ▼ ou menu): para o trailer e os pedidos pendentes, mas o retângulo CONTINUA aberto. */
+    private fun rest(vh: VH, cd: Card) {
+        vh.fetch?.let { vh.root.removeCallbacks(it) }
+        vh.prev?.let { vh.root.removeCallbacks(it) }
+        vh.grow?.let { vh.root.removeCallbacks(it) }
+        vh.ahead?.let { vh.root.removeCallbacks(it) }
+        vh.artRun?.let { vh.root.removeCallbacks(it) }
+        preview?.stop()
+        if (!vh.expanded) return
+        vh.small = false
+        vh.titleTv.animate().cancel()
+        vh.titleTv.scaleX = 1f
+        vh.titleTv.scaleY = 1f
+        vh.logo?.let { it.animate().cancel(); it.scaleX = 1f; it.scaleY = 1f }
+        if (!vh.artBd && cd.kind != K_LIVE)
+            Tmdb.peekBasic(vh.root.context, cardTitle(cd), cardKind(cd))?.let { applyBanner(vh, cd, it, false) }
+        decorate(vh, cd, true)
+        showDone(vh, cd)
+    }
+
+    /** Preenche o retângulo de uma fila sem foco (já aparece aberto antes de o foco chegar). */
+    private fun fillOpen(vh: VH, cd: Card) {
+        if (cd.kind != K_LIVE) {
+            val ctx = vh.root.context
+            Tmdb.peekBasic(ctx, cardTitle(cd), cardKind(cd))?.let { applyBanner(vh, cd, it, false) }
+            Tmdb.peekArt(ctx, cardTitle(cd), cardKind(cd))?.let { applyArt(vh, cd, it, false) }
+        }
+        decorate(vh, cd, true)
     }
 
     /** Já busca (em segundo plano) o banner das próximas capas, para o cartão abrir na hora ao chegar nelas. */
@@ -834,65 +884,59 @@ class CardAdapter(
         val vh = VH(outer, root, img, shade, label, titleTv, badges, bar, check)
         vh.done = doneTv
         vh.logo = logoIv
-        val lc = onLong
-        if (lc != null) {
-            root.setOnLongClickListener { val x = vh.card; if (x != null) lc(x) else false }
-            root.setOnKeyListener { _, code, ev ->
-                if (code == KeyEvent.KEYCODE_MENU && ev.action == KeyEvent.ACTION_DOWN) { val x = vh.card; if (x != null) lc(x) else false } else false
-            }
-        }
         vh.baseW = baseW
         vh.expW = expW
         vh.h = h
         root.setOnFocusChangeListener { v, f ->
             val fastNow = FocusPace.fast()
             val cd = vh.card
-            if (cd != null) {
+            val ad = vh.owner   // sempre o adapter da fila ATUAL
+            if (cd != null && ad != null) {
                 label.visibility = View.GONE // nome sobreposto removido
                 if (rowMode) {
-                    // zoom suave do cartão com foco: cresce a partir da borda esquerda do cartão (o alinhamento com a fila não muda) e volta ao sair
+                    // zoom só nas capas que não abrem (canais); o retângulo aberto destaca-se pela borda branca
                     val o = vh.outer
                     o.pivotX = vh.root.left.toFloat()
                     o.pivotY = o.height / 2f
-                    val sc = if (f) FocusFx.SCALE else 1f
+                    val sc = if (f && !ad.canOpen(cd)) FocusFx.SCALE else 1f
                     o.animate().cancel()
                     o.animate().scaleX(sc).scaleY(sc).setDuration(if (fastNow) FocusFx.SCALE_MS * 2 / 3 else FocusFx.SCALE_MS)
                         .setInterpolator(FocusFx.EASE).start()
                 }
-                if (expandable) {
+                if (ad.expandable) {
                     // guarda a posição das capas ANTES de a largura/rolagem mudarem (a fila anima só por transformação)
                     (vh.outer.parent as? RecyclerView)?.let { (it.layoutManager as? RowLayoutManager)?.beginSlide() }
-                    vh.outer.translationZ = if (f) 2f else 0f   // o retângulo aberto fica sempre por cima das capas que passam
-                    vh.fetch?.let { v.removeCallbacks(it) }
-                    vh.grow?.let { v.removeCallbacks(it) }
-                    vh.ahead?.let { v.removeCallbacks(it) }
+                    vh.outer.translationZ = if (f) 2f else 0f   // o retângulo com foco fica por cima das capas que passam
                     if (f) {
-                        val it0 = itemOf(cd)
+                        vh.fetch?.let { v.removeCallbacks(it) }
+                        vh.grow?.let { v.removeCallbacks(it) }
+                        vh.ahead?.let { v.removeCallbacks(it) }
+                        ad.takeOpen(vh)
+                        val it0 = ad.itemOf(cd)
                         val inf = Session.info
                         val needFetch = it0 != null && inf != null && it0.kind != K_LIVE && !it0.extraLoaded
-                        // o cartão já começa a deslizar/abrir na hora (junto com a fila), sem "fechar e abrir" de novo
-                        if (backdropOf(cd).isNotEmpty() || (it0 != null && it0.kind != K_LIVE)) expand(vh, cd, fastNow)
+                        if (ad.canOpen(cd)) ad.expand(vh, cd, fastNow)
                         if (needFetch && it0 != null && inf != null) {
                             // busca banner, sinopse e trailer; quando chegar, troca para o banner e liga a prévia
                             val r = Runnable {
                                 Loader.ensureExtra(inf, it0, Loader.FOCUS) {
                                     if (vh.root.isFocused && vh.card === cd) {
-                                        expand(vh, cd)
-                                        onFocus?.invoke(cd)
+                                        ad.expand(vh, cd)
+                                        ad.onFocus?.invoke(cd)
                                     }
                                 }
                             }
                             vh.fetch = r
                             v.postDelayed(r, 60)
                         }
-                        val ah = Runnable { if (vh.root.isFocused && vh.card === cd) warmAhead(vh) }
+                        val ah = Runnable { if (vh.root.isFocused && vh.card === cd) ad.warmAhead(vh) }
                         vh.ahead = ah
                         v.postDelayed(ah, 160)
-                    } else collapse(vh, cd, fastNow)
+                    } else ad.rest(vh, cd)
                 }
                 if (f) {
                     FocusPace.mark()
-                    onFocus?.invoke(cd)
+                    ad.onFocus?.invoke(cd)
                 }
             }
         }
@@ -902,6 +946,7 @@ class CardAdapter(
     override fun onBindViewHolder(h: VH, i: Int) {
         val cd = cards[i]
         h.card = cd
+        h.owner = this
         h.noPoster = cd.poster.isEmpty()
         resetMotion(h)
         h.fetch?.let { h.root.removeCallbacks(it) }
@@ -922,7 +967,14 @@ class CardAdapter(
             h.bar.progress = (cd.progress * 1000).toInt()
         } else h.bar.visibility = View.GONE
         (h.outer.tag as? OutlineNumber)?.setText((i + 1).toString())
+        val open = i == openPos && canOpen(cd)
+        if (open) {
+            openVH = h
+            h.expanded = true
+            setW(h.root, h.expW)
+        }
         showPoster(h, cd)
+        if (open) fillOpen(h, cd)
         val ctx = h.root.context
         val ahead = ArrayList<Card>()
         for (j in (i + 1)..min(i + 3, cards.size - 1)) if (prefetched.add(j)) ahead.add(cards[j])
@@ -933,6 +985,11 @@ class CardAdapter(
             } else Img.prefetchCards(ctx, ahead, h.baseW, h.h)
         }
         h.root.setOnClickListener { click(cd) }
+        val lc = onLong
+        h.root.setOnLongClickListener { lc?.invoke(cd) ?: false }
+        h.root.setOnKeyListener { _, code, ev ->
+            if (lc != null && code == KeyEvent.KEYCODE_MENU && ev.action == KeyEvent.ACTION_DOWN) lc(cd) else false
+        }
     }
 
     private fun resetMotion(h: VH) {
@@ -946,6 +1003,7 @@ class CardAdapter(
     }
 
     override fun onViewRecycled(h: VH) {
+        if (openVH === h) openVH = null
         resetMotion(h)
         h.fetch?.let { h.root.removeCallbacks(it) }
         h.prev?.let { h.root.removeCallbacks(it) }
@@ -1351,7 +1409,7 @@ class PageAdapter(
             val rowH = CoverSize.rowH(h.list.context, r.wide)
             val llp = h.list.layoutParams
             if (llp.height != rowH) { llp.height = rowH; h.list.layoutParams = llp }
-            h.list.adapter = CardAdapter(r.cards, r.wide, { host.onCard(it) }, { cd ->
+            val cardsAd = CardAdapter(r.cards, r.wide, { host.onCard(it) }, { cd ->
                 val prev = lastRow
                 val rowChanged = prev !== h
                 if (prev != null && prev !== h) {
@@ -1379,13 +1437,15 @@ class PageAdapter(
                 host.onCardFocused(cd)
             }, false, r.ranked, !r.wide, host.preview, if (isCont) ({ cd: Card -> host.onCardLong(cd) }) else null, true)
             val sp = savedFirst[position]
+            cardsAd.openPos = (sp ?: 0).coerceIn(0, maxOf(0, r.cards.size - 1))
+            h.list.adapter = cardsAd
             if (sp != null && sp > 0) (h.list.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(sp, 0)
         }
     }
 
     override fun onViewRecycled(h: RecyclerView.ViewHolder) {
         if (h is RowVH) {
-            val f = (h.list.layoutManager as? LinearLayoutManager)?.findFirstVisibleItemPosition() ?: -1
+            val f = (h.list.adapter as? CardAdapter)?.openPos ?: -1
             val p = h.layoutPosition
             if (p >= 0 && f >= 0) savedFirst[p] = f
         }
