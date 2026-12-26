@@ -1,6 +1,6 @@
 {
-  "versionCode": 82,
-  "versionName": "8.9",
-  "apk_url": "https://github.com/didiotube-cell/StreamHubTV/releases/download/build-82/DnetTV-8.9-82.apk",
-  "notes": "Add files via upload"
+  "versionCode": 83,
+  "versionName": "9.0",
+  "apk_url": "https://github.com/didiotube-cell/StreamHubTV/releases/download/build-83/DnetTV-9.0-83.apk",
+  "notes": "Add animated vector drawable dependency\n\nAdded dependency for animated vector drawables."
 }
