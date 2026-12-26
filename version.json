@@ -1,6 +1,6 @@
 {
-  "versionCode": 83,
-  "versionName": "9.0",
-  "apk_url": "https://github.com/didiotube-cell/StreamHubTV/releases/download/build-83/DnetTV-9.0-83.apk",
-  "notes": "Refactor FocusFx and card handling logic"
+  "versionCode": 84,
+  "versionName": "9.1",
+  "apk_url": "https://github.com/didiotube-cell/StreamHubTV/releases/download/build-84/DnetTV-9.1-84.apk",
+  "notes": "Update version code and name to 84 and 9.1"
 }
