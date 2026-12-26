@@ -11,7 +11,7 @@ class Item(
     val title: String,
     val poster: String,
     val group: String,
-    val url: String,            // link direto (canal, filme, item de M3U); vazio para série do Xtream
+    var url: String,            // link direto (canal, filme, item de M3U); vazio para série do Xtream
     var plot: String = "",
     val rating: String = "",
     val epgId: String = "",
@@ -24,7 +24,15 @@ class Item(
     var cast: String = ""
     var extraLoaded: Boolean = false
     var archiveDays: Int = 0     // dias de replay (catch-up) do canal; 0 = sem replay
+    var variants: List<Variant> = emptyList()   // canal ao vivo: qualidades/fontes agrupadas
+    var canon: String = ""       // nome canônico (busca)
 }
+
+/** Uma fonte de um canal canônico (SD, HD, H.265, reserva...). */
+class Variant(
+    val key: String, val id: String, val url: String, val name: String,
+    var label: String, val rank: Int, val epgId: String, val archiveDays: Int
+)
 
 class Extra(val plot: String, val backdrop: String, val trailer: String, val meta: String, val cast: String = "")
 
@@ -85,6 +93,7 @@ class Catalog {
     fun index() {
         byKey.clear()
         for (l in listOf(live, movies, series)) for (x in l) byKey[x.key] = x
+        for (x in live) for (v in x.variants) byKey[v.key] = x   // chaves antigas continuam funcionando
     }
 }
 

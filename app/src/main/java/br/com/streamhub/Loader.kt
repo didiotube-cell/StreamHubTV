@@ -145,6 +145,7 @@ object Loader {
             for (l in listOf(cat.live, cat.movies, cat.series)) l.removeAll { bad.getOrPut(it.group) { adult.containsMatchIn(it.group) } }
         }
         dedupe(cat)
+        ChannelBackup.merge(c, info.id, cat)
         cat.index()
         return cat
     }
@@ -466,6 +467,10 @@ object Loader {
     /** Programa de agora e os próximos, com horário de início e fim (em segundos). */
     fun epgList(info: ListInfo, item: Item, limit: Int = 3): List<EpgNow> {
         val o = JSONObject(Net.get(api(info) + "&action=get_short_epg&stream_id=" + enc(item.id) + "&limit=" + limit))
+        return parseEpg(o)
+    }
+
+    fun parseEpg(o: JSONObject): List<EpgNow> {
         val a = o.optJSONArray("epg_listings") ?: return emptyList()
         val out = ArrayList<EpgNow>()
         for (i in 0 until a.length()) {
