@@ -20,6 +20,13 @@ object TrailerHtml {
     /** Tempo (ms) que o vídeo toca escondido até a faixa do YouTube (título, pausa, setas) sumir sozinha. */
     private const val REVEAL_MS = 3600
 
+    /** Página leve usada só para aquecer a conexão e o cache do YouTube em um WebView que ainda não tem trailer. */
+    fun warmup(): String =
+        "<html><head>" + HINTS + "<script src='https://www.youtube.com/iframe_api'></script></head><body style='background:#000'></body></html>"
+
+    private const val HINTS = "<link rel='preconnect' href='https://www.youtube.com'><link rel='preconnect' href='https://i.ytimg.com'>" +
+        "<link rel='dns-prefetch' href='https://www.google.com'><link rel='dns-prefetch' href='https://googleads.g.doubleclick.net'>"
+
     /**
      * Trailer "limpo": sem playlist (some o ⏮ ⏭), uma camada transparente por cima (o YouTube não recebe
      * foco/toque, então não mostra título, pausa nem setas) e o vídeo só aparece depois que a faixa
@@ -27,7 +34,7 @@ object TrailerHtml {
      * [allowPause] = true só na tela cheia do trailer (OK pausa).
      */
     fun build(id: String, sound: Boolean, allowPause: Boolean = false, dim: Boolean = false): String =
-        "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'><style>#p,iframe{pointer-events:none;object-fit:cover}</style></head>" +
+        "<html><head>" + HINTS + "<meta name='viewport' content='width=device-width,initial-scale=1'><style>#p,iframe{pointer-events:none;object-fit:cover}</style></head>" +
             "<body style='margin:0;background:#000;overflow:hidden'>" +
             "<div id='p' style='position:absolute;left:0;top:0;width:100%;height:100%'></div>" +
             "<div style='position:absolute;left:0;top:0;width:100%;height:100%;z-index:5;background:" + (if (dim) "linear-gradient(to bottom,rgba(0,0,0," + TrailerFx.TOP + "),rgba(0,0,0," + TrailerFx.DIM + "),rgba(0,0,0," + TrailerFx.BOTTOM + "))" else "transparent") + "'></div>" +

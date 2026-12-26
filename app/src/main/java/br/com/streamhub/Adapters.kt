@@ -609,6 +609,8 @@ class CardAdapter(
         }
         vh.prev = r
         vh.root.postDelayed(r, 900)
+        // enquanto espera os 900 ms (se o foco ficar parado): já busca/lê do cache o código do trailer, para ele tocar assim que a espera acabar
+        vh.root.postDelayed({ if (vh.root.isFocused && vh.card === cd) Tmdb.trailerIds(ctx, itm.title, itm.kind) { } }, 250)
     }
 
     /** Toca [ids][n]; se o vídeo falhar antes de aparecer (bloqueado para embutir, removido, tempo esgotado) tenta o próximo da lista. */

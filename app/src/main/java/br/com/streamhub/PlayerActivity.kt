@@ -437,6 +437,8 @@ class PlayerActivity : Activity() {
         view.useController = false
         view.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
         root.addView(view, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        // o player abre e começa a carregar o vídeo AGORA, em paralelo com a montagem do resto da tela (controles, painéis, listas)
+        initPlayer()
 
         // tela de controle no estilo "Você está assistindo": título, sinopse, barra vermelha e botões
         controls = FrameLayout(this)
@@ -825,7 +827,8 @@ class PlayerActivity : Activity() {
     override fun onResume() {
         super.onResume()
         // licença vencida/bloqueada com o vídeo rodando: para o vídeo na hora e volta para a tela de bloqueio
-        LicenseGuard.start(this) { release(); LicenseGuard.kick(this) }
+        // sem conferência imediata (a rede fica livre para o vídeo); a conferência periódica de 60 s continua valendo
+        LicenseGuard.start(this, false) { release(); LicenseGuard.kick(this) }
         // painel do gestor: avisa o que está sendo assistido
         Presence.start(this) {
             val nome = if (kind == K_SERIES && Session.queueTitle.isNotEmpty() && !title.contains(Session.queueTitle))
@@ -878,11 +881,7 @@ class PlayerActivity : Activity() {
     private fun initPlayer() {
         if (player != null) return
         val af = Store.antiFreeze(this)
-        val http = DefaultHttpDataSource.Factory()
-            .setUserAgent(UA)
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15000)
-            .setReadTimeoutMs(25000)
+        val http = PlayerHandoff.httpFactory()
         // seletor de faixas: com o anti-travas, limita a resolução (só age em vídeos que têm várias qualidades)
         val ts = DefaultTrackSelector(this)
         val tsb = ts.buildUponParameters().setViewportSizeToPhysicalDisplaySize(this, true)
@@ -909,7 +908,9 @@ class PlayerActivity : Activity() {
         }
         // vindo da prévia da aba Canais: adota o player que já está tocando (sem recarregar o canal)
         val adopted: ExoPlayer? = if (kind == K_LIVE && (!af || (level == 0 && smartStage == 0))) PlayerHandoff.take(url) else null
-        val p = adopted ?: ExoPlayer.Builder(this)
+        // player vazio já montado pela tela de detalhes (só no modo normal, mesma configuração)
+        val warm: ExoPlayer? = if (adopted == null && !af && smartStage == 0) PlayerHandoff.takeWarm(kind) else null
+        val p = adopted ?: warm ?: ExoPlayer.Builder(this)
             .setRenderersFactory(rf)
             .setTrackSelector(ts)
             .setLoadControl(loadControl(af))
@@ -1040,16 +1041,16 @@ class PlayerActivity : Activity() {
         ui.postDelayed(ticker, 500)
         ui.removeCallbacks(sleepRun)
         ui.postDelayed(sleepRun, 1000)
-        if (kind == K_LIVE) showBanner()
+        // o banner usa views que o onCreate ainda está montando: roda assim que ele terminar
+        if (kind == K_LIVE) ui.post { if (!isFinishing && !isDestroyed && player != null) showBanner() }
     }
 
     /** Buffer do anti-travas: quanto maior o nível, mais vídeo guarda antes de tocar e depois de uma travada. */
     private fun loadControl(af: Boolean): DefaultLoadControl {
         val b = DefaultLoadControl.Builder()
         if (!af) {
-            // anti-travas desligado: abre o mais rápido possível
-            if (kind == K_LIVE) b.setBufferDurationsMs(6000, 30000, 700, 2500) else b.setBufferDurationsMs(15000, 60000, 1000, 3000)
-            return b.build()
+            // anti-travas desligado: abre o mais rápido possível (mesmo buffer do player pré-aquecido)
+            return PlayerHandoff.fastLoadControl(kind == K_LIVE)
         }
         // troca inteligente, estágio 1 em diante: no mínimo o buffer equilibrado (nível 2 de 3), sem estourar a memória
         val lv = maxOf(level, if (smartStage >= 1) 1 else 0).coerceIn(0, 2)

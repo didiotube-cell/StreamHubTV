@@ -240,7 +240,7 @@ object License {
         return last > 0L && e.ativo && !isExpired(e.validade, now) && now >= last - CLOCK_SLACK_MS && now - last <= FAST_START_MS
     }
 
-    private const val FAST_START_MS = 12L * 60 * 60 * 1000
+    private const val FAST_START_MS = 72L * 60 * 60 * 1000   // 3 dias (era 12 h): o app abre já nos perfis; o monitor confere o servidor em seguida e bloqueia na hora se mudou
 
     /** Sem resposta do Gist: vale a licença salva por até 24h, se a data local ainda não a venceu. */
     private fun offline(c: Context): Result {

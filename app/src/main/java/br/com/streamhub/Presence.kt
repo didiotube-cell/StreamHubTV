@@ -16,6 +16,7 @@ import java.util.concurrent.Executors
  */
 object Presence {
     private const val BEAT_MS = 45_000L
+    private const val FIRST_BEAT_MS = 6_000L
 
     private val base get() = "projects/${Cloud.FIREBASE_PROJECT_ID}/databases/(default)/documents"
     private fun api(path: String) = "https://firestore.googleapis.com/v1/$path?key=${Cloud.FIREBASE_API_KEY}"
@@ -66,8 +67,8 @@ object Presence {
         ctx = c.applicationContext
         info = infoFn
         Net.ui.removeCallbacks(tick)
-        beat()
-        Net.ui.postDelayed(tick, BEAT_MS)
+        // o 1º aviso sai alguns segundos depois: a rede e a CPU ficam livres para o vídeo abrir primeiro
+        Net.ui.postDelayed(tick, FIRST_BEAT_MS)
     }
 
     /** Desliga e tira o aparelho da lista "ao vivo" (chame no onPause do player). */

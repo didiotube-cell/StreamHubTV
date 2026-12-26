@@ -429,7 +429,7 @@ class DetailActivity : Activity() {
         val id = trailerId
         Net.ui.postDelayed({
             if (!isFinishing && curPage == 0 && !preview.active) preview.play(previewBox, id, mode == 2, 0, null, bg)
-        }, 400)
+        }, 120)
     }
 
     private fun openTrailer() {
@@ -856,6 +856,9 @@ class DetailActivity : Activity() {
     override fun onResume() {
         super.onResume()
         LicenseGuard.start(this) { preview.stop(); LicenseGuard.kick(this) }
+        // com a tela parada: deixa o WebView do trailer e o player de vídeo prontos antes de o usuário apertar
+        Net.ui.postDelayed({ if (!isFinishing && !isDestroyed) preview.warm() }, 250)
+        item?.let { if (it.kind != K_LIVE && !Store.antiFreeze(this)) PlayerHandoff.warm(this, it.kind, if (it.kind == K_MOVIE) it.url else "") }
         if (item != null && curPage == 0) {
             refreshMain()
             startBgTrailer()
@@ -866,6 +869,7 @@ class DetailActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (isFinishing) PlayerHandoff.clearWarm()
         preview.release()
     }
 }

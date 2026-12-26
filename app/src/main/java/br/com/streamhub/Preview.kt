@@ -82,9 +82,11 @@ class PreviewHost(private val act: Activity) {
         if (spare != null || web != null || act.isFinishing) return
         try {
             val w = makeWeb()
-            w.loadUrl("about:blank")
-            w.onPause()
+            // página de aquecimento: já resolve DNS/TLS do YouTube e deixa a API (iframe_api) no cache do WebView
+            w.loadDataWithBaseURL(TrailerHtml.BASE, TrailerHtml.warmup(), "text/html", "utf-8", null)
             spare = w
+            // com a página carregada, pausa o WebView (só se ele continuar guardado, sem uso)
+            Net.ui.postDelayed({ if (spare === w) try { w.onPause() } catch (e: Exception) { } }, 5000)
         } catch (e: Exception) { spare = null }
     }
 

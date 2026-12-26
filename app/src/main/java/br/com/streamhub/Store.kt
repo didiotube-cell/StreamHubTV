@@ -8,17 +8,30 @@ object Store {
     private fun p(c: Context) = c.getSharedPreferences("streamhub", Context.MODE_PRIVATE)
 
     // ---------- listas ----------
+    // o JSON só é lido de novo quando o texto salvo mudou; quem chama recebe cópias (pode alterar à vontade)
+    private var listsRaw: String? = null
+    private var listsParsed: List<ListInfo> = emptyList()
+
+    private fun copyOf(x: ListInfo) = ListInfo(x.id, x.name, x.type, x.server, x.user, x.pass, x.url, x.avatar, x.photo, x.pin)
+
     fun lists(c: Context): MutableList<ListInfo> {
-        val out = ArrayList<ListInfo>()
-        try {
-            val a = JSONArray(p(c).getString("lists", "[]"))
-            for (i in 0 until a.length()) {
-                val o = a.getJSONObject(i)
-                out.add(ListInfo(o.getString("id"), o.getString("name"), o.getString("type"),
-                    o.optString("server"), o.optString("user"), o.optString("pass"), o.optString("url"), o.optInt("avatar"), o.optString("photo"), o.optString("pin")))
+        val raw = p(c).getString("lists", "[]") ?: "[]"
+        synchronized(this) {
+            if (raw != listsRaw) {
+                val out = ArrayList<ListInfo>()
+                try {
+                    val a = JSONArray(raw)
+                    for (i in 0 until a.length()) {
+                        val o = a.getJSONObject(i)
+                        out.add(ListInfo(o.getString("id"), o.getString("name"), o.getString("type"),
+                            o.optString("server"), o.optString("user"), o.optString("pass"), o.optString("url"), o.optInt("avatar"), o.optString("photo"), o.optString("pin")))
+                    }
+                } catch (e: Exception) { }
+                listsParsed = out
+                listsRaw = raw
             }
-        } catch (e: Exception) { }
-        return out
+            return ArrayList(listsParsed.map { copyOf(it) })
+        }
     }
 
     fun saveLists(c: Context, l: List<ListInfo>) {
@@ -60,9 +73,24 @@ object Store {
     private fun histObj(c: Context): JSONObject =
         try { JSONObject(p(c).getString("hist", "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
 
+    // leitura (somente leitura!) com cache: o histórico inteiro não é interpretado de novo a cada consulta (foco no perfil, abrir o player)
+    private var histRaw: String? = null
+    private var histRead: JSONObject = JSONObject()
+
+    private fun histView(c: Context): JSONObject {
+        val raw = p(c).getString("hist", "{}") ?: "{}"
+        synchronized(this) {
+            if (raw != histRaw) {
+                histRead = try { JSONObject(raw) } catch (e: Exception) { JSONObject() }
+                histRaw = raw
+            }
+            return histRead
+        }
+    }
+
     fun history(c: Context): List<Hist> {
         val out = ArrayList<Hist>()
-        val o = histObj(c)
+        val o = histView(c)
         val ks = o.keys()
         while (ks.hasNext()) {
             val k = ks.next()
@@ -74,9 +102,9 @@ object Store {
         return out
     }
 
-    fun getPos(c: Context, key: String): Long = histObj(c).optJSONObject(key)?.optLong("pos") ?: 0L
+    fun getPos(c: Context, key: String): Long = histView(c).optJSONObject(key)?.optLong("pos") ?: 0L
 
-    fun getDur(c: Context, key: String): Long = histObj(c).optJSONObject(key)?.optLong("d") ?: 0L
+    fun getDur(c: Context, key: String): Long = histView(c).optJSONObject(key)?.optLong("d") ?: 0L
 
     // ---------- aviso "Atualizar lista" (a cada 24 horas) ----------
     private const val HINT_EVERY_MS = 24L * 60 * 60 * 1000
