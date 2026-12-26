@@ -2,5 +2,5 @@
   "versionCode": 83,
   "versionName": "9.0",
   "apk_url": "https://github.com/didiotube-cell/StreamHubTV/releases/download/build-83/DnetTV-9.0-83.apk",
-  "notes": "Add animated vector drawable dependency\n\nAdded dependency for animated vector drawables."
+  "notes": "Refactor FocusFx and card handling logic"
 }
