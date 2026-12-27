@@ -6,10 +6,6 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.view.*
 import android.widget.*
-import androidx.media3.common.MediaItem
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.ui.PlayerView
 import coil.load
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -17,12 +13,9 @@ import java.util.Locale
 
 /** Telas "Agora na TV", "Jogos de Hoje" e "Canais Principais". */
 object Telas {
-    private var aberta: Tela? = null
     fun abrir(a: Activity, modo: Int) {
-        if (Session.catalog != null) Tela(a, modo).also { aberta = it }.show()
+        if (Session.catalog != null) Tela(a, modo).show()
     }
-    /** Para a prévia quando o app sai da frente. */
-    fun parar() { aberta?.pararPrevia() }
 
     private class Sec(val titulo: String, val filtro: Regex)
     private fun rx(s: String) = Regex(s, RegexOption.IGNORE_CASE)
@@ -43,9 +36,6 @@ object Telas {
         private val hora = SimpleDateFormat("HH:mm", Locale.US)
         private val jogos = LinkedHashMap<String, Pair<EpgNow, ArrayList<Item>>>()
         private var pintar = Runnable { }
-        private var player: ExoPlayer? = null
-        private var video: PlayerView? = null
-        private var pendente: Runnable? = null
 
         private fun d(v: Int) = Ui.dp(a, v.toFloat())
         private fun txt(s: String, sp: Float, bold: Boolean = false, cor: Int = Color.WHITE) =
@@ -86,37 +76,33 @@ object Telas {
             raiz.addView(ScrollView(a).apply { addView(corpo) }, LinearLayout.LayoutParams(Ui.MATCH, 0, 1f))
             raiz.addView(txt("Pressione [OK] para assistir  •  ▲ ▼ ◀ ▶ para navegar  •  [Voltar] Canais", 10f).apply { gravity = Gravity.CENTER })
             setContentView(raiz)
-            setOnDismissListener { pararPrevia(); aberta = null }
             if (modo == 1) montarJogos() else montar(null)
         }
 
-        fun pararPrevia() {
-            pendente?.let { corpo.removeCallbacks(it) }
-            video?.let { it.player = null; (it.parent as? ViewGroup)?.removeView(it) }
-            video = null
-            player?.release()
-            player = null
+        /** Escudo real do time; enquanto não chega (ou se não for achado), ficam as iniciais. */
+        private fun escudo(nome: String, url: String): FrameLayout {
+            val f = FrameLayout(a)
+            if (url.isEmpty()) f.addView(txt(nome.take(2).uppercase(), 15f, true).apply { gravity = Gravity.CENTER; background = Ui.rect(a, 0x33FFFFFF, 22f) }, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+            else f.addView(logo(url), FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+            return f
         }
 
-        /** Depois de um instante parado no cartão, o canal toca dentro dele. */
-        private fun previa(area: FrameLayout, x: Item) {
-            pararPrevia()
-            val r = Runnable {
-                ChannelBackup.pick(a, x)
-                val p = ExoPlayer.Builder(a).setMediaSourceFactory(DefaultMediaSourceFactory(PlayerHandoff.httpFactory())).build()
-                val v = a.layoutInflater.inflate(R.layout.preview_player, null) as PlayerView
-                v.isFocusable = false
-                v.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                v.player = p
-                area.addView(v, 0, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
-                p.setMediaItem(MediaItem.fromUri(x.url))
-                p.prepare()
-                p.playWhenReady = true
-                player = p
-                video = v
+        private fun limpar(t: String) = t.replace(rx("\\s*-\\s*ao vivo\\s*$"), "")
+        private fun times(t: String) = limpar(t).substringAfter(":").trim().split(rx("\\s+(x|vs\\.?)\\s+"), 2)
+
+        private fun confronto(nomes: List<String>): LinearLayout {
+            val m = Placar.achar(nomes[0], nomes[1])
+            val l = caixa(false)
+            l.gravity = Gravity.CENTER_VERTICAL
+            for ((i, n) in nomes.withIndex()) {
+                if (i == 1) l.addView(txt(if (m != null && m.comecou) "${m.a.gols} x ${m.b.gols}" else "VS", 17f, true).apply { setPadding(d(4), 0, d(4), 0) })
+                val t = caixa()
+                t.gravity = Gravity.CENTER
+                t.addView(escudo(n, (if (i == 0) m?.a?.escudo else m?.b?.escudo) ?: ""), LinearLayout.LayoutParams(d(42), d(42)))
+                t.addView(txt(n, 9f, true).apply { gravity = Gravity.CENTER })
+                l.addView(t, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
             }
-            pendente = r
-            corpo.postDelayed(r, 900)
+            return l
         }
 
         private fun <T : View> foco(v: T, raio: Int, noFoco: (() -> Unit)?, ok: () -> Unit): T {
@@ -140,19 +126,20 @@ object Telas {
             return l
         }
 
-        private fun cartao(l: LinearLayout, w: Int, h: Int, x: Item, area: FrameLayout, ok: () -> Unit) {
+        private fun cartao(l: LinearLayout, w: Int, h: Int, area: FrameLayout, ok: () -> Unit) {
             area.clipToOutline = true
-            l.addView(foco(area, 12, { previa(area, x) }, ok), LinearLayout.LayoutParams(d(w), d(h)).apply { rightMargin = d(10) })
+            l.addView(foco(area, 12, null, ok), LinearLayout.LayoutParams(d(w), d(h)).apply { rightMargin = d(10) })
         }
 
         private fun montar(so: Sec?) {
-            pararPrevia()
             corpo.removeAllViews()
             val canais = Session.catalog?.live ?: return
             val secs = if (so != null) listOf(so) else if (modo == 2) listOf(abertos, esportes, filmes, noticias) else listOf(esportes, noticias, filmes)
             for ((n, s) in secs.withIndex()) {
                 var lista = canais.filter { !it.title.startsWith("24H", true) && (s.filtro.containsMatchIn(it.title) || s.filtro.containsMatchIn(it.group)) }
                 if (s === abertos) lista = lista.sortedBy { x -> preferidos.indexOfFirst { it.containsMatchIn(x.title) }.let { if (it < 0) 99 else it } }
+                if (destaque && so == null) lista = canais.filter { abertos.filtro.containsMatchIn(it.title) }
+                    .sortedBy { x -> preferidos.indexOfFirst { it.containsMatchIn(x.title) }.let { if (it < 0) 99 else it } }.take(3) + lista
                 if (lista.isEmpty()) continue
                 val destaque = modo == 0 && n == 0
                 val grande = destaque || modo == 2
@@ -165,15 +152,22 @@ object Telas {
                     val tempo = txt("", 9f, false, SUAVE)
                     val barra = ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply { max = 1000; progressTintList = android.content.res.ColorStateList.valueOf(CIANO) }
                     info.addView(nome); info.addView(prog); info.addView(barra, LinearLayout.LayoutParams(Ui.MATCH, d(6))); info.addView(tempo)
+                    var foto: ImageView? = null
+                    var marca: ImageView? = null
                     if (grande) {
-                        area.addView(logo(x.poster), FrameLayout.LayoutParams(Ui.MATCH, d(70), Gravity.TOP).apply { topMargin = d(12) })
+                        val img = ImageView(a).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+                        foto = img
+                        area.addView(img, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+                        val lg = logo(x.poster)
+                        marca = lg
+                        area.addView(lg, FrameLayout.LayoutParams(Ui.MATCH, d(70), Gravity.TOP).apply { topMargin = d(12) })
                         info.setPadding(d(9), d(3), d(9), d(5))
                         info.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x66000000, 0xCC05072A.toInt()))
                         area.addView(info, FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP, Gravity.BOTTOM))
                         area.addView(selo("AO VIVO", VERMELHO), lp(Ui.WRAP, Ui.WRAP, Gravity.TOP or Gravity.END))
                         if (modo == 2 && x.variants.size > 1) tempo.tag = x.variants.map { it.label }.distinct().take(3).joinToString(" | ")
                         tempo.text = tempo.tag as? String ?: ""
-                        cartao(l, 220, 140, x, area) { tocar(x) }
+                        cartao(l, 220, 150, area) { tocar(x) }
                     } else {
                         val h = caixa(false)
                         h.gravity = Gravity.CENTER_VERTICAL
@@ -182,7 +176,7 @@ object Telas {
                         info.setPadding(d(8), 0, 0, 0)
                         h.addView(info, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
                         area.addView(h, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
-                        cartao(l, 230, 76, x, area) { tocar(x) }
+                        cartao(l, 230, 76, area) { tocar(x) }
                     }
                     guia(x) { lista2 ->
                         val agora = System.currentTimeMillis() / 1000
@@ -190,6 +184,22 @@ object Telas {
                         prog.text = p.title
                         tempo.text = "${horario(p)} • ${(p.end - agora) / 60} min restantes"
                         barra.progress = p.progress(agora)
+                        val img = foto ?: return@guia
+                        if (jogo.containsMatchIn(p.title)) Placar.carregar {
+                            val nomes = times(p.title)
+                            if (nomes.size == 2 && isShowing) {
+                                marca?.visibility = View.GONE
+                                area.addView(confronto(nomes), FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP, Gravity.TOP).apply { topMargin = d(16) })
+                            }
+                        } else if (!esportes.filtro.containsMatchIn(x.title) && !noticias.filtro.containsMatchIn(x.title) && !rx("jornal|not[ií]cia").containsMatchIn(p.title)) {
+                            val tipo = if (filmes.filtro.containsMatchIn(x.title)) K_MOVIE else K_SERIES
+                            Tmdb.basic(a, Tmdb.clean(p.title), tipo, 1) { r ->
+                                if (isShowing && r.backdrop.isNotEmpty()) {
+                                    img.load(Img.tmdbBack(r.backdrop, "w780"))
+                                    marca?.visibility = View.GONE
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -217,7 +227,6 @@ object Telas {
             corpo.addView(txt("Procurando jogos no guia de programação…", 14f))
             pintar = Runnable {
                 val focado = corpo.findFocus()?.tag
-                pararPrevia()
                 corpo.removeAllViews()
                 val agora = System.currentTimeMillis() / 1000
                 val (vivo, depois) = jogos.entries.sortedBy { it.value.first.start }.partition { it.value.first.isNow(agora) }
@@ -226,32 +235,19 @@ object Telas {
                     val l = linha(titulo)
                     for ((nome, par) in itens) {
                         val (p, ch) = par
-                        val limpo = p.title.replace(rx("\\s*-\\s*ao vivo\\s*$"), "")
+                        val limpo = limpar(p.title)
                         val liga = if (":" in limpo) limpo.substringBefore(":") else "Esporte ao vivo"
-                        val times = limpo.substringAfter(":").trim().split(rx("\\s+(x|vs\\.?)\\s+"), 2)
+                        val nomes = times(p.title)
                         val area = FrameLayout(a)
                         val c = caixa()
                         c.setPadding(d(10), d(7), d(10), d(7))
                         c.addView(txt(liga.uppercase(), 10f, true, SUAVE))
-                        val placar = caixa(false)
-                        placar.gravity = Gravity.CENTER_VERTICAL
-                        for ((i, t) in times.withIndex()) {
-                            if (i == 1) placar.addView(txt("VS", 16f, true).apply { setPadding(d(4), 0, d(4), 0) })
-                            val time = caixa()
-                            time.gravity = Gravity.CENTER
-                            time.addView(txt(t.take(2).uppercase(), 15f, true).apply {
-                                gravity = Gravity.CENTER
-                                background = Ui.rect(a, if (i == 0) 0xFFB91C1C.toInt() else 0xFF15803D.toInt(), 22f, Color.WHITE)
-                            }, LinearLayout.LayoutParams(d(42), d(42)))
-                            time.addView(txt(t, 10f, true).apply { maxLines = 2; gravity = Gravity.CENTER })
-                            placar.addView(time, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
-                        }
-                        c.addView(placar, LinearLayout.LayoutParams(Ui.MATCH, 0, 1f))
+                        if (nomes.size == 2) c.addView(confronto(nomes), LinearLayout.LayoutParams(Ui.MATCH, 0, 1f))
                         c.addView(txt(if (p.isNow(agora)) "● AO VIVO  •  ${horario(p)}" else horario(p), 10f, true, if (p.isNow(agora)) VERMELHO else Color.WHITE))
                         c.addView(txt(ch.take(2).joinToString(" / ") { it.title }, 9f, false, SUAVE))
                         area.addView(c, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
                         area.tag = nome
-                        cartao(l, 230, 150, ch[0], area) { escolher(limpo, ch) }
+                        cartao(l, 230, 150, area) { escolher(limpo, ch) }
                         if (nome == focado) area.requestFocus()
                     }
                 }
@@ -265,13 +261,12 @@ object Telas {
                     val ch = jogos.getOrPut(normTitle(p.title)) { p to ArrayList() }.second
                     if (x !in ch) { ch.add(x); novo = true }
                 }
-                if (novo) { corpo.removeCallbacks(pintar); corpo.postDelayed(pintar, 600) }
+                if (novo) Placar.carregar { corpo.removeCallbacks(pintar); corpo.postDelayed(pintar, 600) }
             }
             corpo.postDelayed({ if (jogos.isEmpty()) (corpo.getChildAt(0) as? TextView)?.text = "Nenhum jogo encontrado no guia de hoje." }, 20000)
         }
 
         private fun escolher(titulo: String, ch: List<Item>) {
-            pararPrevia()
             val dlg = Dialog(a)
             dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
             val box = caixa()
@@ -301,7 +296,6 @@ object Telas {
         }
 
         private fun tocar(x: Item) {
-            pararPrevia()
             ChannelBackup.pick(a, x)
             PlayerActivity.start(a, x.key, x.title, x.poster, x.url, K_LIVE, x.group)
         }
