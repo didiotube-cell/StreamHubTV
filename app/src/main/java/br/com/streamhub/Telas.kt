@@ -137,11 +137,11 @@ object Telas {
             val secs = if (so != null) listOf(so) else if (modo == 2) listOf(abertos, esportes, filmes, noticias) else listOf(esportes, noticias, filmes)
             for ((n, s) in secs.withIndex()) {
                 var lista = canais.filter { !it.title.startsWith("24H", true) && (s.filtro.containsMatchIn(it.title) || s.filtro.containsMatchIn(it.group)) }
+                val destaque = modo == 0 && n == 0
                 if (s === abertos) lista = lista.sortedBy { x -> preferidos.indexOfFirst { it.containsMatchIn(x.title) }.let { if (it < 0) 99 else it } }
                 if (destaque && so == null) lista = canais.filter { abertos.filtro.containsMatchIn(it.title) }
                     .sortedBy { x -> preferidos.indexOfFirst { it.containsMatchIn(x.title) }.let { if (it < 0) 99 else it } }.take(3) + lista
                 if (lista.isEmpty()) continue
-                val destaque = modo == 0 && n == 0
                 val grande = destaque || modo == 2
                 val l = linha(if (destaque && so == null) "⚽ Destaques ao vivo" else s.titulo)
                 for (x in lista.take(12)) {
@@ -193,7 +193,7 @@ object Telas {
                             }
                         } else if (!esportes.filtro.containsMatchIn(x.title) && !noticias.filtro.containsMatchIn(x.title) && !rx("jornal|not[ií]cia").containsMatchIn(p.title)) {
                             val tipo = if (filmes.filtro.containsMatchIn(x.title)) K_MOVIE else K_SERIES
-                            Tmdb.basic(a, Tmdb.clean(p.title), tipo, 1) { r ->
+                            Tmdb.basic(a, Tmdb.clean(p.title).first.ifEmpty { p.title }, tipo, 1) { r ->
                                 if (isShowing && r.backdrop.isNotEmpty()) {
                                     img.load(Img.tmdbBack(r.backdrop, "w780"))
                                     marca?.visibility = View.GONE
