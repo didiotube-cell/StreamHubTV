@@ -42,7 +42,7 @@ object Telas {
             Ui.text(a, s, sp, bold, cor).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         private fun caixa(vertical: Boolean = true) = LinearLayout(a).apply { orientation = if (vertical) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL }
         private fun selo(s: String, cor: Int) = txt(s, 9f, true).apply { setPadding(d(7), d(2), d(7), d(2)); background = Ui.rect(a, cor, 6f) }
-        private fun logo(url: String) = ImageView(a).apply { scaleType = ImageView.ScaleType.FIT_CENTER; if (url.isNotEmpty()) load(url) }
+        private fun logo(url: String) = ImageView(a).apply { scaleType = ImageView.ScaleType.FIT_CENTER; if (url.isNotEmpty()) load(url) { decoderFactory(coil.decode.SvgDecoder.Factory()) } }
         private fun lp(w: Int, h: Int, g: Int) = FrameLayout.LayoutParams(w, h, g).apply { setMargins(d(6), d(6), d(6), d(6)) }
 
         init {
@@ -90,15 +90,17 @@ object Telas {
         private fun limpar(t: String) = t.replace(rx("\\s*-\\s*ao vivo\\s*$"), "")
         private fun times(t: String) = limpar(t).substringAfter(":").trim().split(rx("\\s+(x|vs\\.?)\\s+"), 2)
 
-        private fun confronto(nomes: List<String>): LinearLayout {
-            val m = Placar.achar(nomes[0], nomes[1])
+        private fun confronto(nomes: List<String>, j: Jogo? = null): LinearLayout {
+            val m = if (j == null) Placar.achar(nomes[0], nomes[1]) else null
+            val meio = j?.placar ?: if (m != null && m.comecou) "${m.a.gols} x ${m.b.gols}" else "VS"
             val l = caixa(false)
             l.gravity = Gravity.CENTER_VERTICAL
             for ((i, n) in nomes.withIndex()) {
-                if (i == 1) l.addView(txt(if (m != null && m.comecou) "${m.a.gols} x ${m.b.gols}" else "VS", 17f, true).apply { setPadding(d(4), 0, d(4), 0) })
+                if (i == 1) l.addView(txt(meio, 17f, true).apply { setPadding(d(4), 0, d(4), 0) })
                 val t = caixa()
                 t.gravity = Gravity.CENTER
-                t.addView(escudo(n, (if (i == 0) m?.a?.escudo else m?.b?.escudo) ?: ""), LinearLayout.LayoutParams(d(42), d(42)))
+                val url = if (i == 0) j?.escCasa ?: m?.a?.escudo else j?.escFora ?: m?.b?.escudo
+                t.addView(escudo(n, url ?: ""), LinearLayout.LayoutParams(d(42), d(42)))
                 t.addView(txt(n, 9f, true).apply { gravity = Gravity.CENTER })
                 l.addView(t, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
             }
@@ -221,36 +223,64 @@ object Telas {
             }
         }
 
-        /** Os jogos vêm do guia: programas dos canais de esporte com "Time x Time" no título (reprises VT ficam de fora). */
+        private class Cartao(val liga: String, val nomes: List<String>, val api: Jogo?, val fase: Int, val inicio: Long, val quando: String, val canais: List<Item>)
+
+        /** Futebol vem do football-data.org; os canais (e os outros esportes) vêm do guia de programação. */
         private fun montarJogos() {
             val canais = Session.catalog?.live?.filter { esportes.filtro.containsMatchIn(it.title) || esportes.filtro.containsMatchIn(it.group) }?.take(60) ?: return
-            corpo.addView(txt("Procurando jogos no guia de programação…", 14f))
+            corpo.addView(txt("Carregando os jogos de hoje…", 14f))
+            var aviso = ""
             pintar = Runnable {
                 val focado = corpo.findFocus()?.tag
                 corpo.removeAllViews()
+                if (aviso.isNotEmpty()) corpo.addView(txt(aviso, 11f, false, SUAVE))
                 val agora = System.currentTimeMillis() / 1000
-                val (vivo, depois) = jogos.entries.sortedBy { it.value.first.start }.partition { it.value.first.isNow(agora) }
-                for ((titulo, itens) in listOf("🔥 Ao vivo agora" to vivo, "⏱ Hoje mais tarde / próximos jogos" to depois)) {
+                val usados = HashSet<String>()
+                val todos = ArrayList<Cartao>()
+                for (j in FutebolApi.jogos) {
+                    val ch = ArrayList<Item>()
+                    for ((chave, par) in jogos) {
+                        val n = times(par.first.title)
+                        if (n.size == 2 && FutebolApi.achar(n[0], n[1]) === j) { usados.add(chave); ch.addAll(par.second) }
+                    }
+                    val h = hora.format(Date(j.inicio * 1000))
+                    todos.add(Cartao(j.liga, listOf(j.casa, j.fora), j, j.fase, j.inicio,
+                        when (j.fase) { 0 -> "● AO VIVO"; 1 -> "$h • Hoje"; else -> "Encerrado" }, ch.distinct()))
+                }
+                for ((chave, par) in jogos) {
+                    val (p, ch) = par
+                    if (chave in usados || p.end <= agora) continue
+                    val limpo = limpar(p.title)
+                    val vivo = p.isNow(agora)
+                    todos.add(Cartao(if (":" in limpo) limpo.substringBefore(":") else "Esporte", times(p.title), null,
+                        if (vivo) 0 else 1, p.start, if (vivo) "● AO VIVO  •  ${horario(p)}" else horario(p), ch))
+                }
+                for ((fase, titulo) in listOf("🔥 Ao vivo agora", "⏱ Hoje mais tarde / próximos jogos", "✅ Encerrados / resultados").withIndex()) {
+                    val itens = todos.filter { it.fase == fase && it.nomes.size == 2 }.sortedBy { it.inicio }
                     if (itens.isEmpty()) continue
                     val l = linha(titulo)
-                    for ((nome, par) in itens) {
-                        val (p, ch) = par
-                        val limpo = limpar(p.title)
-                        val liga = if (":" in limpo) limpo.substringBefore(":") else "Esporte ao vivo"
-                        val nomes = times(p.title)
+                    for (k in itens) {
                         val area = FrameLayout(a)
                         val c = caixa()
                         c.setPadding(d(10), d(7), d(10), d(7))
-                        c.addView(txt(liga.uppercase(), 10f, true, SUAVE))
-                        if (nomes.size == 2) c.addView(confronto(nomes), LinearLayout.LayoutParams(Ui.MATCH, 0, 1f))
-                        c.addView(txt(if (p.isNow(agora)) "● AO VIVO  •  ${horario(p)}" else horario(p), 10f, true, if (p.isNow(agora)) VERMELHO else Color.WHITE))
-                        c.addView(txt(ch.take(2).joinToString(" / ") { it.title }, 9f, false, SUAVE))
+                        c.addView(txt(k.liga.uppercase(), 10f, true, SUAVE))
+                        c.addView(confronto(k.nomes, k.api), LinearLayout.LayoutParams(Ui.MATCH, 0, 1f))
+                        c.addView(txt(k.quando, 10f, true, if (k.fase == 0) VERMELHO else Color.WHITE))
+                        c.addView(txt(if (k.canais.isEmpty()) "Escolher canal" else k.canais.take(2).joinToString(" / ") { it.title }, 9f, false, SUAVE))
                         area.addView(c, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
-                        area.tag = nome
-                        cartao(l, 230, 150, area) { escolher(limpo, ch) }
-                        if (nome == focado) area.requestFocus()
+                        area.tag = k.nomes.joinToString()
+                        cartao(l, 230, 150, area) {
+                            if (k.fase != 2) escolher(k.nomes.joinToString(" x "), k.canais.ifEmpty { canais.take(20) }, k.canais.isNotEmpty())
+                        }
+                        if (area.tag == focado) area.requestFocus()
                     }
                 }
+                if (todos.isEmpty()) corpo.addView(txt("Nenhum jogo encontrado hoje.", 14f))
+            }
+            fun repintar() { corpo.removeCallbacks(pintar); corpo.postDelayed(pintar, 500) }
+            FutebolApi.carregar { erro ->
+                if (erro) aviso = "Não foi possível consultar o football-data.org agora."
+                repintar()
             }
             val dia = SimpleDateFormat("yyyyMMdd", Locale.US)
             for (x in canais) guia(x) { lista ->
@@ -261,12 +291,11 @@ object Telas {
                     val ch = jogos.getOrPut(normTitle(p.title)) { p to ArrayList() }.second
                     if (x !in ch) { ch.add(x); novo = true }
                 }
-                if (novo) Placar.carregar { corpo.removeCallbacks(pintar); corpo.postDelayed(pintar, 600) }
+                if (novo) Placar.carregar { repintar() }
             }
-            corpo.postDelayed({ if (jogos.isEmpty()) (corpo.getChildAt(0) as? TextView)?.text = "Nenhum jogo encontrado no guia de hoje." }, 20000)
         }
 
-        private fun escolher(titulo: String, ch: List<Item>) {
+        private fun escolher(titulo: String, ch: List<Item>, doGuia: Boolean) {
             val dlg = Dialog(a)
             dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
             val box = caixa()
@@ -281,7 +310,7 @@ object Telas {
                 h.setPadding(d(12), d(8), d(12), d(8))
                 val t = caixa()
                 t.addView(txt(x.title, 13f, true))
-                t.addView(txt("AO VIVO • " + if (i == 0) "Principal" else "Alternativo", 9f, true, VERMELHO))
+                t.addView(txt(if (!doGuia) "Canal não confirmado pelo guia" else if (i == 0) "Principal" else "Alternativo", 9f, true, VERMELHO))
                 h.addView(t, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
                 h.addView(logo(x.poster), LinearLayout.LayoutParams(d(60), d(34)))
                 lista.addView(foco(h, 10, null) { dlg.dismiss(); tocar(x) }, LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP).apply { topMargin = d(6) })
