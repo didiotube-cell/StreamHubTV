@@ -1,6 +1,6 @@
 {
-  "versionCode": 87,
-  "versionName": "9.4",
-  "apk_url": "https://github.com/didiotube-cell/StreamHubTV/releases/download/build-87/DnetTV-9.4-87.apk",
-  "notes": "Add files via upload"
+  "versionCode": 88,
+  "versionName": "9.5",
+  "apk_url": "https://github.com/didiotube-cell/StreamHubTV/releases/download/build-88/DnetTV-9.5-88.apk",
+  "notes": "Update build.gradle.kts"
 }
