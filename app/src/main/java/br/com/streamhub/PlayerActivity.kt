@@ -871,23 +871,6 @@ class PlayerActivity : Activity() {
         super.onPause()
         LicenseGuard.stop(this)
         Presence.stop()
-        // VOLTAR de um canal que veio da aba Canais: devolve o MESMO player para a prévia (continua tocando, sem recarregar)
-        val p = player
-        if (isFinishing && kind == K_LIVE && intent.getBooleanExtra("fromCh", false) && p != null &&
-            p.playerError == null && p.playbackState != Player.STATE_IDLE && LicenseGuard.blocked == null) {
-            ui.removeCallbacks(ticker)
-            ui.removeCallbacks(pauseInfoRun)
-            ui.removeCallbacks(sleepRun)
-            ui.removeCallbacks(fillRun)
-            ui.removeCallbacks(hideNotice)
-            smartRun?.let { ui.removeCallbacks(it) }
-            smartRun = null
-            retryRun?.let { ui.removeCallbacks(it) }
-            retryRun = null
-            view.player = null
-            player = null
-            PlayerHandoff.giveBack(p, key, url)
-        }
     }
 
     override fun onStop() {

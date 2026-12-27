@@ -59,8 +59,7 @@ class ChVH(
     val bar: ProgressBar,
     val pct: TextView,
     val prog: TextView,
-    val time: TextView,
-    val tags: TextView
+    val time: TextView
 ) : RecyclerView.ViewHolder(root) {
     @Volatile var key: String = ""
 }
@@ -250,6 +249,15 @@ class ChannelsActivity : Activity() {
         logo.scaleType = ImageView.ScaleType.FIT_START
         logo.adjustViewBounds = true
         logo.setPadding(dp(6f), 0, 0, dp(6f))
+        left.addView(logo, LinearLayout.LayoutParams(Ui.WRAP, head))
+        listOf("📺 Agora na TV", "⚽ Jogos de Hoje", "🌟 Principais").forEachIndexed { i, nome ->
+            val aba = actionBtn(R.drawable.si_play, nome, false)
+            aba.icon.visibility = View.GONE
+            aba.label.setPadding(0, 0, 0, 0)
+            aba.root.setPadding(dp(6f), dp(7f), dp(6f), dp(7f))
+            aba.root.setOnClickListener { player?.stop(); previewKey = ""; previewItem = null; paintPlaying(); updateHint(); Telas.abrir(this, i) }
+            left.addView(aba.root, LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP).apply { bottomMargin = dp(5f) })
+        }
         val catPanel = FrameLayout(this)
         catPanel.background = sh(0x14FFFFFF, 18f, 0x22FFFFFF, 1f)
         catRv = RecyclerView(this)
@@ -284,6 +292,7 @@ class ChannelsActivity : Activity() {
         }
         sb.setOnClickListener { openSearch() }
         searchBtn = sb
+        mh.addView(sb, LinearLayout.LayoutParams(dp(38f), dp(38f)))
         searchBox = Ui.edit(this, "Buscar canal")
         searchBox.visibility = View.GONE
         searchBox.imeOptions = EditorInfo.IME_ACTION_SEARCH
@@ -435,12 +444,6 @@ class ChannelsActivity : Activity() {
         chipRow = LinearLayout(this)
         chipRow.orientation = LinearLayout.HORIZONTAL
         det.addView(chipRow, LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP).apply { topMargin = dp(8f) })
-        verRow = LinearLayout(this)
-        verRow.orientation = LinearLayout.HORIZONTAL
-        val verScroll = android.widget.HorizontalScrollView(this)
-        verScroll.isHorizontalScrollBarEnabled = false
-        verScroll.addView(verRow)
-        det.addView(verScroll, LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP).apply { topMargin = dp(6f) })
         det.addView(View(this), LinearLayout.LayoutParams(Ui.MATCH, 0, 1f))
 
         val btns = LinearLayout(this)
@@ -448,7 +451,7 @@ class ChannelsActivity : Activity() {
         btns.gravity = Gravity.CENTER_VERTICAL
         watchBtn = actionBtn(R.drawable.si_play, "ASSISTIR EM TELA CHEIA", true)
         favBtn = actionBtn(R.drawable.cl_star, "Favorito", false)
-        guideBtn = actionBtn(R.drawable.si_list, "Replay / Guia", false)
+        guideBtn = actionBtn(R.drawable.si_list, "Guia de Programação", false)
         // o botão abre o canal que está TOCANDO na prévia (mesmo player, sem recarregar); sem prévia, o canal selecionado
         watchBtn.root.setOnClickListener { (previewItem ?: channels.getOrNull(focusedIdx))?.let { openChannel(it) } }
         favBtn.root.setOnClickListener { toggleFav() }
@@ -461,24 +464,7 @@ class ChannelsActivity : Activity() {
         right.addView(det, LinearLayout.LayoutParams(Ui.MATCH, 0, 1f))
         row.addView(right, LinearLayout.LayoutParams(rightW, Ui.MATCH).apply { leftMargin = gap })
 
-        val header = LinearLayout(this)
-        header.orientation = LinearLayout.HORIZONTAL
-        header.gravity = Gravity.CENTER_VERTICAL
-        header.setPadding(padH, dp(10f), padH, 0)
-        header.addView(logo, LinearLayout.LayoutParams(Ui.WRAP, dp(40f)))
-        header.addView(sb, LinearLayout.LayoutParams(dp(38f), dp(38f)).apply { leftMargin = dp(10f) })
-        val chips = LinearLayout(this)
-        HomeShortcuts.addChips(this, chips) { openChannel(it) }
-        val scroll = android.widget.HorizontalScrollView(this)
-        scroll.isHorizontalScrollBarEnabled = false
-        scroll.addView(chips)
-        header.addView(scroll, LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { leftMargin = dp(12f) })
-        row.setPadding(padH, dp(6f), padH, dp(10f))
-        val page = LinearLayout(this)
-        page.orientation = LinearLayout.VERTICAL
-        page.addView(header, LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP))
-        page.addView(row, LinearLayout.LayoutParams(Ui.MATCH, 0, 1f))
-        root.addView(page, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        root.addView(row, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
         setContentView(root)
 
         // ESQUERDA volta para a grade de canais a partir do lado direito
@@ -752,7 +738,6 @@ class ChannelsActivity : Activity() {
      * (o canal continua de onde está, sem recarregar). Se não, libera a prévia e abre normalmente.
      */
     private fun openChannel(x: Item) {
-        resumeKey = x.key
         rememberLast(x)
         val p = player
         if (p != null && previewKey == x.key && p.playerError == null && p.playbackState != Player.STATE_IDLE) {
@@ -847,51 +832,10 @@ class ChannelsActivity : Activity() {
         favBtn.label.setTextColor(if (on) GOLD else Color.WHITE)
     }
 
-    private lateinit var verRow: LinearLayout
-    private var verSig = ""
-
-    private fun short(label: String) = label.replace("Full HD", "FHD")
-
-    /** Só recria quando muda o canal ou a fonte, para o foco do controle não se perder. */
-    private fun paintVersions(x: Item?) {
-        val sig = if (x == null) "" else x.key + "|" + x.url + "|" + Store.channelQuality(this, x.key)
-        if (sig == verSig) return
-        verSig = sig
-        val hadFocus = verRow.hasFocus()
-        verRow.removeAllViews()
-        if (x == null) return
-        fun add(text: String, on: Boolean, act: () -> Unit) {
-            val v = HomeShortcuts.chip(this, text, on, act)
-            verRow.addView(v, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { rightMargin = dp(6f) })
-        }
-        if (x.variants.size > 1) {
-            val auto = Store.channelQuality(this, x.key).isEmpty()
-            add("Auto (failover)", auto) { useVersion(x, "") }
-            for (v in x.variants.sortedBy { it.rank }) add(short(v.label), v.url == x.url) { useVersion(x, v.label) }
-        }
-        add("⏪ 30s", false) { rewindPreview() }
-        if (hadFocus) verRow.getChildAt(0)?.requestFocus()
-    }
-
-    private fun useVersion(x: Item, label: String) {
-        Store.setQuality(this, x.key, label)
-        x.variants.firstOrNull { it.label == label }?.let { ChannelBackup.clearFail(it) }
-        startPreview(x)
-        chAdapter?.notifyDataSetChanged()
-        updateDetails()
-    }
-
-    private fun rewindPreview() {
-        val p = player
-        if (p != null && p.isCurrentMediaItemSeekable && p.duration > 30_000) p.seekTo((p.currentPosition - 30_000).coerceAtLeast(0L))
-        else Toast.makeText(this, "Este canal não permite voltar na prévia. Use o Replay ou a tela cheia.", Toast.LENGTH_SHORT).show()
-    }
-
     private fun updateDetails() {
         if (!this::detTitle.isInitialized) return
         val x = channels.getOrNull(focusedIdx)
         chipRow.removeAllViews()
-        paintVersions(x)
         if (x == null) {
             detTitle.text = "Nenhum canal"
             detSub.text = ""
@@ -1015,7 +959,6 @@ class ChannelsActivity : Activity() {
     /** Fecha a prévia ANTES de abrir a gravação (nunca há dois streams); ao voltar, o ao vivo é retomado. */
     private fun playReplay(x: Item, r: Replay) {
         val inf = Session.info ?: return
-        resumeKey = x.key
         rememberLast(x)
         releasePlayer()
         PlayerActivity.start(this, x.key + "|replay|" + r.start, x.title + " – " + r.title, x.poster,
@@ -1108,6 +1051,7 @@ class ChannelsActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
+        Telas.parar()
         Cloud.flush(this)   // envia mudanças pendentes para a conta
         PlayerHandoff.clear()   // se a tela cheia não pegou o player, descarta
         if (previewKey.isNotEmpty()) autoKey = previewKey   // saiu do app: ao voltar, retoma o mesmo canal
@@ -1176,7 +1120,7 @@ class ChannelsActivity : Activity() {
             val root = LinearLayout(c)
             root.orientation = LinearLayout.HORIZONTAL
             root.gravity = Gravity.CENTER_VERTICAL
-            root.layoutParams = RecyclerView.LayoutParams(Ui.MATCH, dp(74f)).apply {
+            root.layoutParams = RecyclerView.LayoutParams(Ui.MATCH, dp(60f)).apply {
                 setMargins(dp(2f), dp(3f), dp(2f), dp(3f))
             }
             root.setPadding(dp(12f), 0, dp(14f), 0)
@@ -1228,12 +1172,9 @@ class ChannelsActivity : Activity() {
             r2.addView(time, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { leftMargin = dp(8f) })
             col.addView(r1, LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP))
             col.addView(r2, LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP).apply { topMargin = dp(3f) })
-            val tags = Ui.text(c, "", 9.5f, true, 0xFF22D3EE.toInt())
-            tags.maxLines = 1
-            col.addView(tags, LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP).apply { topMargin = dp(2f) })
             root.addView(col, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
 
-            val vh = ChVH(root, num, logo, logoTxt, name, bar, pct, prog, time, tags)
+            val vh = ChVH(root, num, logo, logoTxt, name, bar, pct, prog, time)
             root.setOnFocusChangeListener { _, f ->
                 if (f) {
                     val pos = vh.adapterPosition
@@ -1275,8 +1216,6 @@ class ChannelsActivity : Activity() {
                 h.logoTxt.visibility = View.VISIBLE
                 h.logoTxt.text = x.title
             }
-            val q = x.variants.map { short(it.label) }.distinct().joinToString(" | ")
-            h.tags.text = if (x.variants.size > 1) "${x.variants.size} VERSÕES   $q" else q
             applyNow(h, x)
         }
     }

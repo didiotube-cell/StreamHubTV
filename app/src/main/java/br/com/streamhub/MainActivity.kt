@@ -1606,7 +1606,7 @@ class MainActivity : Activity(), PageHost {
         content = ct
         frame.addView(ct, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
         val nv = TopNav(this, tab, { i ->
-            if (i >= 6) Telas.abrir(this, i - 6) else if (i == 1) openChannels() else { tab = i; render(true) }
+            if (i == 1) openChannels() else { tab = i; render(true) }
         }, { showProfiles() }, { askRefresh() })
         nav = nv
         frame.addView(nv.view, FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP, Gravity.TOP))
