@@ -442,8 +442,8 @@ class TopNav(
     onRefresh: () -> Unit = {}
 ) {
     val view = LinearLayout(c)
-    private val items = arrayOfNulls<View>(6)
-    private val labels = arrayOf("Início", "Canais", "Filmes", "Séries", "Minha lista", "")
+    private val items = arrayOfNulls<View>(9)
+    private val labels = arrayOf("Início", "Canais", "Filmes", "Séries", "Minha lista", "", "Agora na TV", "Jogos de Hoje", "Principais")
     private var refreshBtn: View? = null
 
     init {
@@ -476,7 +476,7 @@ class TopNav(
         caret.setPadding(Ui.dp(c, 6f), 0, 0, 0)
         view.addView(caret, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { rightMargin = Ui.dp(c, 24f) })
 
-        for (id in intArrayOf(5, 0, 3, 2, 1, 4)) {
+        for (id in intArrayOf(5, 0, 6, 7, 8, 3, 2, 1, 4)) {
             val v: View
             if (id == 5) {
                 val iv = ImageView(c)
@@ -487,10 +487,10 @@ class TopNav(
             } else {
                 val t = TextView(c)
                 t.text = labels[id]
-                t.textSize = 16f
+                t.textSize = 13f
                 t.typeface = Typeface.DEFAULT_BOLD
                 t.gravity = Gravity.CENTER
-                t.setPadding(Ui.dp(c, 14f), Ui.dp(c, 7f), Ui.dp(c, 14f), Ui.dp(c, 7f))
+                t.setPadding(Ui.dp(c, 8f), Ui.dp(c, 7f), Ui.dp(c, 8f), Ui.dp(c, 7f))
                 v = t
             }
             v.isFocusable = true
@@ -551,7 +551,7 @@ class TopNav(
     }
 
     fun refresh() {
-        for (id in 0 until 6) {
+        for (id in 0 until 9) {
             val v = items[id] ?: continue
             val f = v.isFocused
             val shape = GradientDrawable()
